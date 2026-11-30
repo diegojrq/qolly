@@ -1,5 +1,5 @@
 -- Linha de melhoria no tooltip de equipamento: quanto o item vale a mais (ou a menos)
--- que o equipado no mesmo slot, pelos pesos de atributo do QuestMaster para o seu papel,
+-- que o equipado no mesmo slot, pelos pesos de atributo do GearQuest Forever ou do QuestMaster,
 -- e quanto o Gear Score muda com a troca.
 local _, Qolly = ...
 local Gear = Qolly.Gear

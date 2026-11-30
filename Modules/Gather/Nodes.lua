@@ -310,7 +310,7 @@ local function OnOff(value)
 end
 
 Qolly.RegisterModule("coleta", {
-    help = "on | off | mapa (liga/desliga no mapa-múndi) | banco (liga/desliga o banco do GatherLite) | limpar (apaga os nós que você gravou) | rastreio (mostra o que o jogo diz do rastreamento)",
+    help = "on | off | brilho (liga/desliga o brilho nas ervas) | brilho minerio | mapa (liga/desliga no mapa-múndi) | banco (liga/desliga o banco do GatherLite) | limpar (apaga os nós que você gravou) | rastreio (mostra o que o jogo diz do rastreamento)",
     command = function(input)
         local command = strtrim(input):lower()
         local db = Gather.db
@@ -323,6 +323,15 @@ Qolly.RegisterModule("coleta", {
             if Gather.RefreshWorldMap then
                 Gather.RefreshWorldMap()
             end
+        elseif command == "brilho" or command == "brilho minerio" or command == "brilho minério" then
+            if command == "brilho" then
+                db.glow = db.glow == false
+            else
+                db.glowOre = not db.glowOre
+            end
+            Gather.RefreshGlow()
+            Qolly.Print(("Brilho nas ervas %s, nos minérios %s."):format(OnOff(db.glow ~= false), OnOff(db.glowOre == true)))
+            return
         elseif command == "banco" then
             db.useData = db.useData == false
         elseif command == "rastreio" then

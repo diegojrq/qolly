@@ -23,6 +23,7 @@ AH.AddListener({
         local count = aggregator.Commit()
         aggregator = nil
         Qolly.Print(("Craft: %d itens com preço."):format(count))
+        Qolly.Safe("histórico", Craft.History.Record)
         Craft.OnPricesChanged()
     end,
 })
@@ -74,13 +75,18 @@ local function Command(input)
         PrintPrice(argument)
     elseif command == "status" then
         PrintStatus()
+    elseif command == "historico" or command == "histórico" then
+        local recipes, entries = Craft.History.Status()
+        Qolly.Print(("Histórico: %d receitas, %d registros. Passe o mouse numa receita na página Profissões."):format(recipes, entries))
+    elseif command == "receitas" then
+        Craft.Professions.Audit()
     else
-        Qolly.Print("Craft: /qolly craft scan | price <item> | status")
+        Qolly.Print("Craft: /qolly craft scan | price <item> | status | historico | receitas")
     end
 end
 
 Qolly.RegisterModule("craft", {
-    help = "scan | price <item> | status",
+    help = "scan | price <item> | status | historico | receitas",
     command = Command,
     init = function(moduleDB)
         Craft.db = moduleDB

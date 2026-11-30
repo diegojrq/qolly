@@ -26,6 +26,9 @@ local PAGES = {
     { key = "professions", label = "Profissões", icon = "Interface/Icons/Trade_Alchemy",
         tip = "Receitas das suas profissões: mats x venda e o lucro, e quais ainda sobem skill.",
         embed = function(parent) return Qolly.Professions.Embed(parent) end },
+    { key = "writs", label = "Escrituras", icon = "Interface/Icons/INV_Scroll_03",
+        tip = "Escrituras do Artífice à venda: quanto custa cada ponto de reputação e quais já foram feitas.",
+        embed = function(parent) return Qolly.Writs and Qolly.Writs.Embed(parent) end },
 }
 
 local panel, area

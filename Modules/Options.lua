@@ -64,6 +64,17 @@ local function Sections()
                 set = function(on) Gather.db.trackingPopup = on; RefreshMap() end,
             },
             {
+                label = "Brilho nas ervas por perto",
+                tip = "A erva mais perto (até ~25 jardas) ganha um brilho na cor da sua perícia, com o nome. Liga o alvo de interação do jogo; desligar devolve as configurações como estavam.",
+                get = function() return Gather.db.glow ~= false end,
+                set = function(on) Gather.db.glow = on; Gather.RefreshGlow() end,
+            },
+            {
+                label = "Brilho nos minérios por perto",
+                get = function() return Gather.db.glowOre == true end,
+                set = function(on) Gather.db.glowOre = on; Gather.RefreshGlow() end,
+            },
+            {
                 label = "Usar o banco de nós do GatherLite",
                 tip = "Desligado, só aparecem os nós que você coletou.",
                 get = function() return Gather.db.useData ~= false end,
@@ -176,7 +187,7 @@ local function Sections()
             description = "Gear Score na ficha do personagem, melhorias à venda na AH (aba Qolly) e quanto cada item melhora o seu equipamento.",
             {
                 label = "Melhoria em % no tooltip do item",
-                tip = "Compara com o que está equipado no slot, pelos pesos de atributo do QuestMaster para o seu papel, e mostra quanto o GS muda.",
+                tip = "Compara com o que está equipado no slot, pelos pesos de atributo do GearQuest Forever (ou do QuestMaster) para a sua spec, e mostra quanto o GS muda.",
                 get = function() return Qolly.Gear.db.tooltip ~= false end,
                 set = function(on) Qolly.Gear.db.tooltip = on end,
             },
@@ -261,6 +272,12 @@ local function Sections()
                 set = function(on) Qolly.Buffs.SetOption("foodAlert", on) end,
             },
             {
+                label = "Avisar Descansado (saco de dormir)",
+                tip = "Entra no aviso de buffs quando falta o Descansado e você tem o Saco de Dormir Aconchegante. O botão usa o saco. Some no nível máximo.",
+                get = function() return Qolly.Buffs.GetOption("restAlert") end,
+                set = function(on) Qolly.Buffs.SetOption("restAlert", on) end,
+            },
+            {
                 label = "Bônus de XP na barra de experiência",
                 tip = "Soma os buffs que dão XP (comida, saco de dormir...) e o descanso acumulado. Passe o mouse para ver cada um.",
                 get = function() return Qolly.Buffs.GetOption("xpText") end,
@@ -277,6 +294,46 @@ local function Sections()
                 disabled = function() return Qolly.DungeonQuests.Unavailable() end,
                 get = function() return Qolly.DungeonQuests.IsEnabled() end,
                 set = function(on) Qolly.DungeonQuests.SetEnabled(on) end,
+            },
+        },
+        {
+            title = "Missões concluídas",
+            icon = "Interface/Icons/INV_Misc_Book_11",
+            description = "Aba lateral no mapa com as missões que você já fez, por zona, com busca. Seguindo o mapa, mostra quantas da zona você fez e as que faltam; clicar numa que falta marca onde pegar. Com uma missão aberta no diário, mostra a cadeia dela. Zonas e o que falta vêm do QuestMaster; a cadeia, do QuestMaster ou do Questie. Sem nenhum dos dois, só a lista do que você fez.",
+            {
+                label = "Ligar missões concluídas",
+                tip = "/qolly concluidas abre o mapa com a lista.",
+                get = function() return Qolly.CompletedQuests.IsEnabled() end,
+                set = function(on) Qolly.CompletedQuests.SetEnabled(on) end,
+            },
+        },
+        {
+            title = "Caçada",
+            icon = "Interface/Icons/Ability_Hunter_SniperShot",
+            description = "Missões de achar um bicho (PROCURA-SE...): aviso com o botão Mirar, som e caveira quando ele aparece. Os procurados vêm do QuestMaster; sem ele, do título da missão e dos que você põe com /qolly cacar <nome>.",
+            {
+                label = "Ligar caçada",
+                tip = "Aviso com o botão Mirar e alerta quando o procurado aparece.",
+                get = function() return Qolly.Hunt.Get("enabled") end,
+                set = function(on) Qolly.Hunt.Set("enabled", on) end,
+            },
+            {
+                label = "Botões de mira no rastreador do Questie",
+                tip = "Um botãozinho à direita de cada objetivo de matar ou de item que cai de bicho.",
+                disabled = function() return not Qolly.Hunt.HasQuestie() and "precisa do Questie" or nil end,
+                get = function() return Qolly.Hunt.Get("questie") end,
+                set = function(on) Qolly.Hunt.Set("questie", on) end,
+            },
+        },
+        {
+            title = "XP para entregar",
+            icon = "Interface/Icons/INV_Misc_Note_02",
+            description = "Pinta na barra de experiência o XP das missões completas que faltam entregar e mostra em que nível e % você fica depois de entregar tudo. O mouse no texto lista as missões.",
+            {
+                label = "Ligar XP para entregar",
+                tip = "/qolly entregar resume no chat.",
+                get = function() return Qolly.QuestXP.IsEnabled() end,
+                set = function(on) Qolly.QuestXP.SetEnabled(on) end,
             },
         },
     }

@@ -153,7 +153,7 @@ end
 
 local function StatusText()
     if Gear.state == "noquestmaster" then
-        return "Precisa do addon QuestMaster ativo para calcular melhorias."
+        return "Precisa do GearQuest Forever ou do QuestMaster ativo para calcular melhorias."
     elseif Gear.state == "working" then
         return ("Calculando melhorias... %d%%"):format((Gear.progress or 0) * 100)
     elseif not Gear.db.scanTime then

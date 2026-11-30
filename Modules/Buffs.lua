@@ -13,7 +13,7 @@ local db
 local dismissed = {}
 
 -- Faltando menos que isso (segundos), o buff já aparece no aviso.
-local EXPIRING = 60
+local EXPIRING = 180
 -- Releitura periódica: o fim de um buff nem sempre gera evento a tempo.
 local TICK = 5
 local MAIN_HAND = 16
@@ -44,6 +44,10 @@ local CLASSES = {
         { key = "armadura", label = "Armadura demoníaca", pick = true, cast = { 28176, 706, 687 } },
         -- Talento; só existe com o demônio invocado.
         { key = "vinculo", label = "Vínculo Anímico", pet = true, cast = { 19028 } },
+        -- Talento: sacrifica o demônio e ganha um buff que depende de qual era (18789 é
+        -- Sombra Abrasante, da súcubo). O botão lança o Sacrifício; precisa do demônio fora.
+        { key = "sacrificio", label = "Sacrifício Demoníaco", cast = { 18788 },
+          also = { 18789, 18790, 18791, 18792, 35701 } },
     },
     HUNTER = {
         -- Chita e Bando valem enquanto ativos, mas o botão nunca os lança.
@@ -84,11 +88,15 @@ local function NameOf(spellID)
 end
 
 -- Buffs em você agora: nome -> segundos restantes (math.huge quando não acaba), e a
--- lista com os detalhes de cada um.
+-- lista com os detalhes de cada um. nil quando o jogo esconde os buffs (auras "secretas",
+-- em alguns momentos): aí o aviso fica como está, em vez de achar que tudo acabou.
 local function ActiveAuras()
     local active, list = {}, {}
     for index = 1, 40 do
-        local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", index, "HELPFUL")
+        if not ok then
+            return nil
+        end
         if not aura then
             break
         end
@@ -257,6 +265,13 @@ end
 -- Item da bolsa que acabou de ser usado (comida em andamento) e quando.
 local eaten, eatenAt
 
+-- Só comida e bebida (consumível, subclasse 5). Sem isso, usar um item de missão logo
+-- antes de aparecer o Bem Alimentado fazia o Qolly "aprender" o item errado.
+local function IsFood(itemID)
+    local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+    return classID == 0 and subClassID == 5
+end
+
 local function ItemOfSpell(spellID)
     for bag = 0, 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
@@ -271,11 +286,53 @@ local function ItemOfSpell(spellID)
     end
 end
 
+-- Saco de dormir ----------------------------------------------------------------------
+-- "Descansado" (429959) vem do Saco de Dormir Aconchegante (211527): +1% de XP por stack.
+-- Outro item que der o buff é aprendido como a comida: o usado logo antes dele aparecer.
+local REST = { key = "descansado", label = "Descansado (saco de dormir)", rest = true }
+local WELL_RESTED = 429959
+local SLEEPING_BAGS = { 211527 }
+local REST_ICON = "Interface/Icons/INV_Misc_Bag_BigBagofEnchantments"
+
+local used, usedAt
+
+local function RestLeft(auras)
+    local best = 0
+    for _, aura in ipairs(auras) do
+        if aura.spellID == WELL_RESTED then
+            best = math.max(best, aura.left)
+            if used and GetTime() - usedAt < LEARN_WINDOW then
+                db.restItem = used
+                used = nil
+            end
+        end
+    end
+    return best
+end
+
+-- Saco de dormir para o botão: como brinquedo ou na bolsa. "toy" ou "item", e o ID.
+local function RestItem()
+    local list = { db.restItem }
+    for _, id in ipairs(SLEEPING_BAGS) do
+        list[#list + 1] = id
+    end
+    for _, itemID in ipairs(list) do
+        if PlayerHasToy and Plain(PlayerHasToy(itemID)) then
+            return "toy", itemID
+        end
+        if (C_Item.GetItemCount(itemID) or 0) > 0 then
+            return "item", itemID
+        end
+    end
+end
+
 local function OnSpellCast(spellID)
     spellID = Plain(spellID)
     local itemID = spellID and ItemOfSpell(spellID)
-    if itemID then
+    if itemID and IsFood(itemID) then
         eaten, eatenAt = itemID, GetTime()
+    elseif itemID then
+        used, usedAt = itemID, GetTime()
     end
 end
 
@@ -298,6 +355,10 @@ end
 -- A comida aprendida, se ainda tem na bolsa.
 local function FoodItem()
     local itemID = db.food
+    if itemID and not IsFood(itemID) then
+        db.food = nil
+        return nil
+    end
     if itemID and (C_Item.GetItemCount(itemID) or 0) > 0 then
         return itemID
     end
@@ -342,8 +403,8 @@ local function XPBonuses(auras)
     local now = GetTime()
     for _, aura in ipairs(auras) do
         local spellID = aura.spellID
-        -- Por instância do buff e relido de tempos em tempos: alguns crescem sem trocar
-        -- de magia (o Descansado da fogueira vai de 1% a 3% enquanto você fica perto).
+        -- Por instância do buff e relido de tempos em tempos: alguns mudam o texto sem
+        -- trocar de magia.
         local key = (aura.data and aura.data.auraInstanceID) or spellID
         local percent = key and xpCache[key]
         if percent and now - (xpChecked[key] or 0) > RECHECK then
@@ -362,8 +423,23 @@ local function XPBonuses(auras)
         if (not percent or percent == 0) and IsWellFed(aura.name) then
             percent = FoodXP()
         end
+        -- Buff que empilha (Descansado: +1% por stack). O texto às vezes já traz o total
+        -- e às vezes ainda o de uma aplicação: o Qolly guarda o valor visto com 1 stack
+        -- e usa o maior entre o texto e esse valor vezes os stacks.
+        local stacks = aura.data and Plain(aura.data.applications) or 0
+        if percent and percent > 0 and spellID then
+            db.xpStack = db.xpStack or {}
+            if stacks <= 1 then
+                db.xpStack[spellID] = percent
+            else
+                local single = db.xpStack[spellID] or (percent < stacks and percent) or nil
+                if single then
+                    percent = math.max(percent, single * stacks)
+                end
+            end
+        end
         if percent and percent > 0 then
-            list[#list + 1] = { name = aura.name, percent = percent, left = aura.left, icon = aura.icon, spellID = spellID }
+            list[#list + 1] = { name = aura.name, percent = percent, left = aura.left, icon = aura.icon, spellID = spellID, stacks = stacks }
             total = total + percent
         end
     end
@@ -378,7 +454,7 @@ local function Missing(active, auras)
         if left and left >= EXPIRING then
             dismissed[group.key] = nil
         elseif left and not dismissed[group.key] then
-            list[#list + 1] = group
+            list[#list + 1] = { group = group, left = left }
         end
     end
     for _, group in ipairs(CLASSES[select(2, UnitClass("player"))] or {}) do
@@ -389,6 +465,9 @@ local function Missing(active, auras)
     if db.foodAlert ~= false and not MaxLevel() then
         Consider(FOOD, FoodLeft(auras))
     end
+    if db.restAlert ~= false and not MaxLevel() and RestItem() then
+        Consider(REST, RestLeft(auras))
+    end
     return list
 end
 
@@ -398,7 +477,7 @@ local function Blocked()
 end
 
 -- Texto do bônus de XP ---------------------------------------------------------------
--- "XP +8%  ·  descanso 45%" no canto direito da barra de experiência. O mouse em cima
+-- "XP +8%  ·  descanso 45%" no canto esquerdo da barra de experiência. O mouse em cima
 -- mostra de onde vem cada parte.
 
 local xpFrame
@@ -468,7 +547,7 @@ local function ShowXPTip(self)
     GameTooltip:AddLine(Qolly.TAG .. "bônus de experiência")
     for _, bonus in ipairs(xpBonuses) do
         local icon = bonus.icon and ("|T%s:14|t "):format(bonus.icon) or ""
-        GameTooltip:AddDoubleLine(icon .. bonus.name, ("+%s%%  %s"):format(bonus.percent, Duration(bonus.left)), 1, 1, 1, 0.4, 1, 0.4)
+        GameTooltip:AddDoubleLine(icon .. bonus.name .. ((bonus.stacks or 0) > 1 and (" x" .. bonus.stacks) or ""), ("+%s%%  %s"):format(bonus.percent, Duration(bonus.left)), 1, 1, 1, 0.4, 1, 0.4)
     end
     if #xpBonuses == 0 then
         GameTooltip:AddLine("Nenhum buff de XP ativo.", 0.8, 0.8, 0.8)
@@ -480,16 +559,13 @@ local function ShowXPTip(self)
         GameTooltip:AddLine("Enquanto durar, abates dão XP em dobro.", 0.8, 0.8, 0.8, true)
     end
     local lock = TentLock()
-    if lock or db.tentGain then
+    -- Só enquanto o "Descanso Melhorado" estiver em você (barraca usada há pouco).
+    if lock then
         GameTooltip:AddLine(" ")
-        GameTooltip:AddDoubleLine("Barraca de acampamento",
+        GameTooltip:AddDoubleLine("Descanso Melhorado (barraca)",
             db.tentGain and ("+%d%% do nível em descanso"):format(db.tentGain) or "ganho não medido",
             1, 1, 1, 0.5, 0.7, 1)
-        if lock then
-            GameTooltip:AddLine("Outra barraca só dá descanso em " .. Duration(lock) .. ".", 0.8, 0.8, 0.8, true)
-        else
-            GameTooltip:AddLine("Barraca liberada: sentar numa dá descanso de novo.", 0.4, 1, 0.4, true)
-        end
+        GameTooltip:AddLine("Outra barraca só dá descanso em " .. Duration(lock) .. ".", 0.8, 0.8, 0.8, true)
     end
     GameTooltip:Show()
 end
@@ -504,13 +580,13 @@ local function CreateXPFrame()
     xpFrame:SetHeight(16)
     xpFrame.text = xpFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     xpFrame.text:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-    xpFrame.text:SetPoint("RIGHT", xpFrame, "RIGHT", 0, 0)
+    xpFrame.text:SetPoint("LEFT", xpFrame, "LEFT", 0, 0)
     xpFrame:EnableMouse(true)
     xpFrame:SetScript("OnEnter", ShowXPTip)
     xpFrame:SetScript("OnLeave", GameTooltip_Hide)
     local anchor = XPAnchor()
     if anchor then
-        xpFrame:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", -4, 1)
+        xpFrame:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 4, 1)
     else
         xpFrame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 2)
     end
@@ -534,6 +610,11 @@ local function UpdateXP(auras)
     if rested > 0 then
         parts[#parts + 1] = ("|cff88aaffdescanso %d%%|r"):format(rested)
     end
+    -- Descanso Melhorado: barraca usada há pouco; mostra quanto falta para outra valer.
+    local lock = TentLock()
+    if lock and lock < math.huge then
+        parts[#parts + 1] = ("|cffffbb55barraca %s|r"):format(Duration(lock))
+    end
     if #parts == 0 then
         xpFrame:Hide()
         return
@@ -545,28 +626,67 @@ end
 
 -- Aviso ---------------------------------------------------------------------------
 
-local SIZE = 24
-local SPACING = 4
+local SIZE = 28
+local SPACING = 5
+-- Espaço entre o grupo "faltando" e o "acabando".
+local GAP = 12
+local MISSING_COLOR = { 1, 0.2, 0.2 }
+local EXPIRING_COLOR = { 1, 0.8, 0.1 }
 local popup
 local buttons = {}
 local waitingCombat = false
 
+-- "45s" ou "2:30".
+local function Clock(seconds)
+    seconds = math.max(0, math.floor(seconds))
+    if seconds < 60 then
+        return seconds .. "s"
+    end
+    return ("%d:%02d"):format(math.floor(seconds / 60), seconds % 60)
+end
+
 local function ShowTip(button)
     GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
-    if button.itemID then
+    local action
+    if button.itemID and button.group.rest then
         GameTooltip:SetItemByID(button.itemID)
-        GameTooltip:AddLine(Qolly.TAG .. "clique para comer", 0.4, 0.8, 1)
+        action = "clique para deitar no saco (Descansado: +1% de XP por stack)"
+    elseif button.itemID then
+        GameTooltip:SetItemByID(button.itemID)
+        action = "clique para comer"
     elseif button.spellID then
         GameTooltip:SetSpellByID(button.spellID)
-        GameTooltip:AddLine(Qolly.TAG .. "clique para lançar em você", 0.4, 0.8, 1)
+        action = "clique para lançar em você"
     elseif button.group.food then
         GameTooltip:AddLine(button.group.label)
-        GameTooltip:AddLine(Qolly.TAG .. "coma uma comida que dá bônus de XP. Depois da primeira vez, o Qolly lembra qual foi e este botão come dela.", 0.4, 0.8, 1, true)
+        action = "coma uma comida que dá bônus de XP. Depois da primeira vez, o Qolly lembra qual foi e este botão come dela."
     else
         GameTooltip:AddLine(button.group.label)
-        GameTooltip:AddLine(Qolly.TAG .. "aplique pela bolsa", 0.4, 0.8, 1)
+        action = "aplique pela bolsa"
     end
+    if button.expires then
+        GameTooltip:AddLine("Acaba em " .. Clock(button.expires - GetTime()), unpack(EXPIRING_COLOR))
+    else
+        GameTooltip:AddLine("Faltando", unpack(MISSING_COLOR))
+    end
+    GameTooltip:AddLine(Qolly.TAG .. action, 0.4, 0.8, 1, true)
     GameTooltip:Show()
+end
+
+-- Contagem do que está acabando, a cada 0,2 s. Só mexe em texto: roda até em combate.
+local function Tick(button, elapsed)
+    button.wait = (button.wait or 0) - elapsed
+    if button.wait > 0 or not button.expires then
+        return
+    end
+    button.wait = 0.2
+    local left = button.expires - GetTime()
+    button.timer:SetText(Clock(left))
+    if left < 30 then
+        button.timer:SetTextColor(1, 0.35, 0.35)
+    else
+        button.timer:SetTextColor(1, 1, 1)
+    end
 end
 
 local function Button(index)
@@ -577,18 +697,65 @@ local function Button(index)
     button = CreateFrame("Button", nil, popup, "SecureActionButtonTemplate")
     button:SetSize(SIZE, SIZE)
     button:RegisterForClicks("AnyUp", "AnyDown")
+    -- Moldura colorida atrás do ícone: vermelha faltando (pulsa), amarela acabando.
+    button.border = button:CreateTexture(nil, "BACKGROUND")
+    button.border:SetAllPoints()
+    button.border:SetColorTexture(1, 1, 1, 1)
     button.icon = button:CreateTexture(nil, "ARTWORK")
-    button.icon:SetAllPoints()
+    button.icon:SetPoint("TOPLEFT", 2, -2)
+    button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Faixa escura embaixo do ícone para a contagem ser legível.
+    button.shade = button:CreateTexture(nil, "ARTWORK", nil, 1)
+    button.shade:SetPoint("BOTTOMLEFT", button.icon)
+    button.shade:SetPoint("BOTTOMRIGHT", button.icon)
+    button.shade:SetHeight(11)
+    button.shade:SetColorTexture(0, 0, 0, 0.65)
+    button.timer = button:CreateFontString(nil, "OVERLAY")
+    button.timer:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    button.timer:SetPoint("BOTTOM", button.icon, "BOTTOM", 0, 1)
     button:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square", "ADD")
+
+    local pulse = button.border:CreateAnimationGroup()
+    pulse:SetLooping("BOUNCE")
+    local fade = pulse:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(0.25)
+    fade:SetDuration(0.7)
+    fade:SetSmoothing("IN_OUT")
+    button.pulse = pulse
+
     button:SetScript("OnEnter", ShowTip)
     button:SetScript("OnLeave", GameTooltip_Hide)
+    button:SetScript("OnUpdate", Tick)
     buttons[index] = button
     return button
 end
 
+-- Faltando: moldura vermelha pulsando, sem contagem. Acabando: amarela, com o tempo.
+local function Paint(button, left)
+    if left > 0 then
+        button.expires = GetTime() + left
+        button.wait = 0
+        button.border:SetVertexColor(unpack(EXPIRING_COLOR))
+        button.pulse:Stop()
+        button.border:SetAlpha(1)
+        button.shade:Show()
+        button.timer:Show()
+    else
+        button.expires = nil
+        button.border:SetVertexColor(unpack(MISSING_COLOR))
+        if not button.pulse:IsPlaying() then
+            button.pulse:Play()
+        end
+        button.shade:Hide()
+        button.timer:Hide()
+    end
+end
+
 local function CreatePopup()
     -- Fechado, cada buff só volta a ser pedido depois de ativo e acabar de novo.
-    popup = Qolly.Notice("QollyBuffsPopup", "buffs faltando", function()
+    popup = Qolly.Notice("QollyBuffsPopup", "buffs", function()
         if InCombatLockdown() then
             return
         end
@@ -599,6 +766,10 @@ local function CreatePopup()
         end
         popup:Hide()
     end)
+    popup:SetHeight(SIZE + 12)
+    popup.divider = popup:CreateTexture(nil, "ARTWORK")
+    popup.divider:SetColorTexture(1, 1, 1, 0.3)
+    popup.divider:SetSize(1, SIZE)
 end
 
 -- Mexer em botão seguro em combate é bloqueado: espera o combate acabar.
@@ -612,20 +783,57 @@ local function Refresh()
         CreatePopup()
     end
     local active, auras = ActiveAuras()
+    if not active then
+        return
+    end
     Qolly.Safe("bônus de XP", UpdateXP, auras)
     local missing = (db.enabled ~= false and not Blocked()) and Missing(active, auras) or {}
-    for index, group in ipairs(missing) do
+    -- Os que faltam primeiro; depois os que estão acabando, do que acaba antes.
+    table.sort(missing, function(a, b)
+        local aGone, bGone = a.left <= 0, b.left <= 0
+        if aGone ~= bGone then
+            return aGone
+        end
+        return a.left < b.left
+    end)
+    local gone, ending = 0, 0
+    for _, entry in ipairs(missing) do
+        if entry.left <= 0 then
+            gone = gone + 1
+        else
+            ending = ending + 1
+        end
+    end
+    local title = {}
+    if gone > 0 then
+        title[#title + 1] = ("|cffff5555%d faltando|r"):format(gone)
+    end
+    if ending > 0 then
+        title[#title + 1] = ("|cffffcc22%d acabando|r"):format(ending)
+    end
+    popup.title:SetText(Qolly.TAG .. "buffs  " .. table.concat(title, "  "))
+    local x = popup:ContentLeft()
+    popup.divider:Hide()
+    for index, entry in ipairs(missing) do
+        local group = entry.group
         local button = Button(index)
         local spellID, name
         local itemID = group.food and FoodItem()
-        if not group.food then
+        local restKind, restID
+        if group.rest then
+            restKind, restID = RestItem()
+        elseif not group.food then
             spellID, name = SpellToCast(group)
         end
-        button.group, button.spellID, button.itemID = group, spellID, itemID
-        if itemID then
+        button.group, button.spellID, button.itemID = group, spellID, itemID or restID
+        if group.rest then
+            button:SetAttribute("type", restKind)
+            button:SetAttribute(restKind or "item", restKind == "toy" and restID or ("item:" .. tostring(restID)))
+            button.icon:SetTexture(C_Item.GetItemIconByID(restID) or REST_ICON)
+        elseif itemID then
             button:SetAttribute("type", "item")
             button:SetAttribute("item", "item:" .. itemID)
-            button.icon:SetTexture(C_Item.GetItemIconByID(itemID))
+            button.icon:SetTexture(FOOD_ICON)
         elseif group.food then
             button:SetAttribute("type", nil)
             button.icon:SetTexture(FOOD_ICON)
@@ -638,9 +846,19 @@ local function Refresh()
             button:SetAttribute("type", nil)
             button.icon:SetTexture("Interface/Icons/Trade_BrewPoison")
         end
+        Paint(button, entry.left)
+        -- Entre o último que falta e o primeiro que está acabando, um separador.
+        if index > 1 and entry.left > 0 and missing[index - 1].left <= 0 then
+            x = x - SPACING + GAP / 2
+            popup.divider:ClearAllPoints()
+            popup.divider:SetPoint("CENTER", popup, "LEFT", x, 0)
+            popup.divider:Show()
+            x = x + GAP / 2
+        end
         button:ClearAllPoints()
         -- Botão protegido só pode se prender a frame, não ao texto do título.
-        button:SetPoint("LEFT", popup, "LEFT", popup:ContentLeft() + (index - 1) * (SIZE + SPACING), 0)
+        button:SetPoint("LEFT", popup, "LEFT", x, 0)
+        x = x + SIZE + SPACING
         button:Show()
     end
     for index = #missing + 1, #buttons do
@@ -650,7 +868,7 @@ local function Refresh()
         popup:Hide()
         return
     end
-    popup:Fit(#missing * (SIZE + SPACING) - SPACING)
+    popup:Fit(x - SPACING - popup:ContentLeft())
     popup:Show()
 end
 
@@ -748,6 +966,10 @@ Qolly.RegisterModule("buffs", {
     command = function(argument)
         if argument == "xp" then
             local _, auras = ActiveAuras()
+            if not auras then
+                Qolly.Print("Os buffs estão escondidos pelo jogo agora; tente de novo.")
+                return
+            end
             for _, aura in ipairs(auras) do
                 local text = DescriptionOf(aura.data) or "?"
                 Qolly.Print(("%s (%s): XP %s%% | %s"):format(aura.name, tostring(aura.spellID), XPPercent(text), text))

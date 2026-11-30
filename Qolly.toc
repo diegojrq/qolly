@@ -1,11 +1,11 @@
 ## Interface: 16001
 ## Title: Qolly
-## Notes: Suite de utilidades: Snipe (rastreia amigo de Battle.net), Radar (alerta de inimigos), Coleta (ervas e minérios no minimapa), Craft (lucro de receitas), Gear (melhorias na AH), Ganhos (todo ouro que entra e sai, e as vendas da AH), Mercado (oportunidades de revenda, desencanto, vendedor e essências na AH), Pesca (uma tecla lança e puxa), Placas (vida, ameaça, cast e debuffs na placa padrão), Aggro (semáforo na placa dos mobs), Lixo (vende os cinzas no vendedor e protege itens travados), Itens de missão (o que sobrou na bolsa), Buffs (avisa buff de classe faltando), Treino (o que aprender no instrutor e tomos de demônio, numa aba do grimório) e Quests de masmorra (onde pegar cada quest e o passo da cadeia, com o DungeonJournal).
+## Notes: Suite de utilidades: Snipe (rastreia amigo de Battle.net), Radar (alerta de inimigos), Coleta (ervas e minérios no minimapa), Craft (lucro de receitas), Gear (melhorias na AH), Ganhos (todo ouro que entra e sai, e as vendas da AH), Mercado (oportunidades de revenda, desencanto, vendedor e essências na AH), Pesca (uma tecla lança e puxa), Placas (vida, ameaça, cast e debuffs na placa padrão), Aggro (semáforo na placa dos mobs), Lixo (vende os cinzas no vendedor e protege itens travados), Itens de missão (o que sobrou na bolsa), Buffs (avisa buff de classe faltando), Treino (o que aprender no instrutor e tomos de demônio, numa aba do grimório), Quests de masmorra (onde pegar cada quest e o passo da cadeia, com o DungeonJournal) Missões concluídas (o que você já fez, por zona, numa aba do mapa) e XP para entregar (na barra de XP, com o nível depois da entrega).
 ## Author: Diego
 ## IconTexture: Interface\AddOns\Qolly\Media\Logo
 ## Version: @project-version@
 ## SavedVariables: QollyDB
-## OptionalDeps: QuestMaster, ForeverDungeonJournal
+## OptionalDeps: QuestMaster, Questie, ForeverDungeonJournal, GearQuestForever
 ## X-License: GPL-3.0-or-later
 ## X-Curse-Project-ID: 1815714
 
@@ -21,12 +21,16 @@ Modules/Gather/MinimapPins.lua
 Modules/Gather/WorldMapPins.lua
 Modules/Gather/WorldMapPins.xml
 Modules/Gather/Tracking.lua
+Modules/Gather/Glow.lua
 Modules/Craft/Prices.lua
 Modules/Craft/Recipe.lua
 Modules/Craft/RecipeRows.lua
 Modules/Craft/RecipeUI.lua
 Modules/Craft/Craft.lua
 Modules/Craft/Professions.lua
+Modules/Craft/History.lua
+Modules/Craft/ProfessionsTab.lua
+Modules/Cooldowns.lua
 Modules/Gear/Gear.lua
 Modules/Gear/Score.lua
 Modules/Gear/UpgradeList.lua
@@ -36,6 +40,8 @@ Modules/Sales.lua
 Modules/Income.lua
 Modules/Market.lua
 Modules/Essences.lua
+Modules/WritsData.lua
+Modules/Writs.lua
 Modules/Fishing.lua
 Modules/Junk.lua
 Modules/QuestItems.lua
@@ -44,4 +50,7 @@ Modules/Training/Data.lua
 Modules/Training/Training.lua
 Modules/AH/Tab.lua
 Modules/DungeonQuests.lua
+Modules/CompletedQuests.lua
+Modules/QuestXP.lua
+Modules/QuestHunt.lua
 Modules/Options.lua

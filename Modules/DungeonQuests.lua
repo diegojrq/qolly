@@ -208,12 +208,23 @@ local function Waypoint(map, label)
         return false
     end
     local ok = pcall(function()
-        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map.mapID, map.x, map.y))
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map.mapID, Qolly.WaypointSpot(map.x, map.y)))
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
             C_SuperTrack.SetSuperTrackedUserWaypoint(true)
         end
     end)
     if ok then
+        -- Abre o mapa-múndi já na zona da marcação (fora de combate).
+        if not InCombatLockdown() then
+            pcall(function()
+                if OpenWorldMap then
+                    OpenWorldMap(map.mapID)
+                elseif WorldMapFrame then
+                    ShowUIPanel(WorldMapFrame)
+                    WorldMapFrame:SetMapID(map.mapID)
+                end
+            end)
+        end
         local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map.mapID)
         Qolly.Print(("Marcado no mapa: %s (%s %.1f, %.1f)."):format(label or map.label or "",
             info and info.name or "?", map.x * 100, map.y * 100))
@@ -273,11 +284,31 @@ local function ShowRowTip(row)
         GameTooltip:AddLine(quest.objective, 1, 1, 1, true)
     end
     GameTooltip:AddLine(" ")
-    if quest.pickup then
-        GameTooltip:AddDoubleLine("Pegar", quest.pickup, 0.6, 0.8, 1, 1, 1, 1)
-    end
-    if quest.turnin then
-        GameTooltip:AddDoubleLine("Entregar", quest.turnin, 0.6, 0.8, 1, 1, 1, 1)
+    local nextStep = entry.state.kind == "chain" and entry.state.next
+    if nextStep then
+        -- Falta cadeia: o que importa agora é onde pegar o primeiro passo que você não fez.
+        GameTooltip:AddDoubleLine("Comece por", ("%s (passo %d/%d)"):format(nextStep.name, nextStep.index, nextStep.total),
+            1, 0.82, 0, 1, 0.82, 0)
+        if nextStep.inLog then
+            GameTooltip:AddDoubleLine("Pegar", "já está na mochila", 0.6, 0.8, 1, 0.4, 1, 0.4)
+        elseif nextStep.pickup then
+            GameTooltip:AddDoubleLine("Pegar", nextStep.pickup, 0.6, 0.8, 1, 1, 1, 1)
+        elseif nextStep.inside then
+            GameTooltip:AddDoubleLine("Pegar", "dentro da masmorra", 0.6, 0.8, 1, 1, 1, 1)
+        end
+        if nextStep.requires and nextStep.requires > (UnitLevel("player") or 0) then
+            GameTooltip:AddDoubleLine("Nível", ("a partir do %d"):format(nextStep.requires), 0.6, 0.8, 1, 1, 0.4, 0.4)
+        end
+        if quest.turnin then
+            GameTooltip:AddDoubleLine("No fim, entregar", quest.turnin, 0.6, 0.6, 0.6, 0.7, 0.7, 0.7)
+        end
+    else
+        if quest.pickup then
+            GameTooltip:AddDoubleLine("Pegar", quest.pickup, 0.6, 0.8, 1, 1, 1, 1)
+        end
+        if quest.turnin then
+            GameTooltip:AddDoubleLine("Entregar", quest.turnin, 0.6, 0.8, 1, 1, 1, 1)
+        end
     end
     local chain = ns.QUEST_PREREQ_CHAINS and ns.QUEST_PREREQ_CHAINS[quest.id]
     if type(chain) == "table" and #chain > 0 then
@@ -295,7 +326,12 @@ local function ShowRowTip(row)
                 else
                     mark = "|TInterface/RaidFrame/ReadyCheck-NotReady:12|t"
                 end
-                GameTooltip:AddLine(("%s %d. %s"):format(mark, index, Title(step.id, step.name)), 1, 1, 1)
+                if nextStep and nextStep.id == step.id then
+                    GameTooltip:AddLine(("%s %d. %s  |cffffd200<- próximo|r"):format(mark, index, Title(step.id, step.name)),
+                        1, 0.82, 0)
+                else
+                    GameTooltip:AddLine(("%s %d. %s"):format(mark, index, Title(step.id, step.name)), 1, 1, 1)
+                end
             end
         end
     end
@@ -303,10 +339,10 @@ local function ShowRowTip(row)
         GameTooltip:AddLine(" ")
         GameTooltip:AddDoubleLine("Recompensa", quest.rewardSummary, 0.6, 0.8, 1, 1, 1, 1)
     end
-    local map = Target(entry)
+    local map, label = Target(entry)
     GameTooltip:AddLine(" ")
     if map then
-        GameTooltip:AddLine(Qolly.TAG .. "clique: marcar no mapa onde pegar", 0.4, 1, 0.4)
+        GameTooltip:AddLine(Qolly.TAG .. "clique: abrir o mapa onde pegar " .. (label or ""), 0.4, 1, 0.4, true)
     elseif entry.state.kind == "chain" and entry.state.next.inside then
         GameTooltip:AddLine(Qolly.TAG .. "o próximo passo começa dentro da masmorra", 0.8, 0.8, 0.8)
     elseif entry.state.kind ~= "done" and entry.state.kind ~= "log" then

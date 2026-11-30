@@ -61,6 +61,24 @@ function Qolly.Safe(label, fn, ...)
     return ok
 end
 
+-- Outro addon instalado e carregado agora. As partes do Qolly que leem dados de outro
+-- addon (Questie, QuestMaster, DungeonJournal, GearQuest) checam isto e ficam quietas
+-- sem ele.
+function Qolly.HasAddon(name)
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(name)
+    if loaded == nil and IsAddOnLoaded then
+        loaded = IsAddOnLoaded(name)
+    end
+    return loaded and true or false
+end
+
+-- Onde pôr o alfinete do mapa: um pouco abaixo do ponto (coordenadas 0-1), para não
+-- cobrir o "!" de quem dá a missão.
+local WAYPOINT_OFFSET = 0.012
+function Qolly.WaypointSpot(x, y)
+    return x, math.min(0.999, y + WAYPOINT_OFFSET)
+end
+
 -- Cobre em ouro com os ícones de moeda; negativo ganha "-".
 function Qolly.Money(copper)
     copper = math.floor(copper + 0.5)
@@ -118,6 +136,24 @@ local function RunSlash(input)
         PrintHelp()
     end
 end
+
+-- "A ação falhou devido a um AddOn": o jogo diz qual addon e qual função. Vai para o log
+-- (de qualquer addon) e, quando é o Qolly, também para o chat com a pilha no log.
+local blocked = CreateFrame("Frame")
+blocked:RegisterEvent("ADDON_ACTION_BLOCKED")
+blocked:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+blocked:SetScript("OnEvent", function(_, event, addon, func)
+    addon, func = Qolly.Describe(addon), Qolly.Describe(func)
+    local kind = event == "ADDON_ACTION_FORBIDDEN" and "proibida" or "bloqueada"
+    local message = ("Ação %s: %s chamou %s%s"):format(kind, addon, func,
+        InCombatLockdown() and " (em combate)" or "")
+    if addon == ADDON_NAME then
+        Qolly.Print(message .. ". Detalhes no log.")
+        Qolly.Log(message .. "\n" .. debugstack(2))
+    else
+        Qolly.Log(message)
+    end
+end)
 
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("ADDON_LOADED")

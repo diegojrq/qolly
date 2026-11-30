@@ -1,4 +1,4 @@
--- Gear: melhorias de equipamento à venda na AH, calculadas pelo QuestMaster.
+-- Gear: melhorias de equipamento à venda na AH, calculadas pelo GearQuest Forever ou pelo QuestMaster.
 -- Durante o scan separamos armas e armaduras até o nível do personagem, pelo link
 -- completo (itens "da Baleia", "da Coruja" têm o mesmo id e stats diferentes). No fim,
 -- o QuestMaster diz quais são melhoria e se o personagem pode usar.
@@ -9,7 +9,7 @@ local Gear = {}
 Qolly.Gear = Gear
 
 -- Links avaliados por frame: o QuestMaster lê stats e o tooltip de cada item.
-local CHUNK = 100
+local CHUNK = 40
 local WEAPON, ARMOR = 2, 4
 
 Gear.upgrades = {}
@@ -22,13 +22,200 @@ local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 
 -- A parte do QuestMaster que compara equipamento, ou nil se ele não estiver carregado.
-function Gear.QuestMaster()
+local function QuestMasterGear()
     local qm = _G.QuestMaster
     local gear = type(qm) == "table" and qm.Gear
     if type(gear) == "table" and gear.Compare and gear.IsUpgrade and gear.Wearable and gear.ItemInfo then
         return gear
     end
 end
+
+-- GearQuest Forever --------------------------------------------------------------------
+-- Mesma interface que o QuestMaster.Gear (ItemInfo, Compare, IsUpgrade, Wearable,
+-- Percent, ItemId, Role, RoleName), por cima da pontuação de atributos do GearQuest
+-- (classe, spec e nível dele). Só chamamos o addon em jogo; nada dele é copiado.
+
+-- Tipo de slot -> nome de slot do GearQuest e os slots de inventário que ele ocupa.
+local GQ_SLOTS = {
+    INVTYPE_HEAD = { "Head", { 1 } },
+    INVTYPE_NECK = { "Neck", { 2 } },
+    INVTYPE_SHOULDER = { "Shoulder", { 3 } },
+    INVTYPE_CLOAK = { "Back", { 15 } },
+    INVTYPE_CHEST = { "Chest", { 5 } },
+    INVTYPE_ROBE = { "Chest", { 5 } },
+    INVTYPE_WRIST = { "Wrist", { 9 } },
+    INVTYPE_HAND = { "Hands", { 10 } },
+    INVTYPE_WAIST = { "Waist", { 6 } },
+    INVTYPE_LEGS = { "Legs", { 7 } },
+    INVTYPE_FEET = { "Feet", { 8 } },
+    INVTYPE_FINGER = { "Finger", { 11, 12 } },
+    INVTYPE_TRINKET = { "Trinket", { 13, 14 } },
+    INVTYPE_WEAPON = { "MainHand", { 16 } },
+    INVTYPE_2HWEAPON = { "MainHand", { 16 } },
+    INVTYPE_WEAPONMAINHAND = { "MainHand", { 16 } },
+    INVTYPE_WEAPONOFFHAND = { "SecondaryHand", { 17 } },
+    INVTYPE_SHIELD = { "SecondaryHand", { 17 } },
+    INVTYPE_HOLDABLE = { "SecondaryHand", { 17 } },
+    INVTYPE_RANGED = { "Ranged", { 18 } },
+    INVTYPE_RANGEDRIGHT = { "Ranged", { 18 } },
+    INVTYPE_THROWN = { "Ranged", { 18 } },
+    INVTYPE_RELIC = { "Ranged", { 18 } },
+}
+
+local GearQuestGear = { source = "GearQuest" }
+
+local function GQ()
+    local gq = _G.GearQuest
+    if type(gq) == "table" and type(gq.Compare) == "table" and gq.Compare.ScoreItemLinkStats
+        and type(gq.Equip) == "table" then
+        return gq
+    end
+end
+
+function GearQuestGear.ItemId(link)
+    return tonumber(tostring(link):match("item:(%d+)"))
+end
+
+function GearQuestGear.ItemInfo(link)
+    local name, _, _, _, minLevel, _, _, _, equipLoc, icon = GetItemInfo(link)
+    if not name or not GQ_SLOTS[equipLoc] then
+        return nil
+    end
+    return { name = name, minLevel = minLevel or 0, equipLoc = equipLoc, icon = icon, itemID = GearQuestGear.ItemId(link) }
+end
+
+local function Score(gq, link, slotName)
+    if not link then
+        return 0
+    end
+    local ok, value = pcall(gq.Compare.ScoreItemLinkStats, gq.Compare, link, slotName)
+    return ok and type(value) == "number" and value or 0
+end
+
+-- O equipado é pontuado de novo para cada candidato do scan: guarda por uns segundos.
+local wornCache, wornCacheAt = {}, 0
+local function WornScore(gq, link, slotName)
+    if not link then
+        return 0
+    end
+    if GetTime() - wornCacheAt > 5 then
+        wornCache, wornCacheAt = {}, GetTime()
+    end
+    local key = link .. "|" .. slotName
+    local value = wornCache[key]
+    if not value then
+        value = Score(gq, link, slotName)
+        if value > 0 then
+            wornCache[key] = value
+        end
+    end
+    return value
+end
+
+-- { slot, new, old, empty } contra o equipado. Anel e berloque comparam com o mais fraco
+-- dos dois; arma de duas mãos com a mão principal + a secundária. nil sem pontuação
+-- (item ainda não carregado ou sem atributos que contem para a spec).
+function GearQuestGear:Compare(link, info)
+    local gq = GQ()
+    local slots = gq and info and GQ_SLOTS[info.equipLoc]
+    if not slots then
+        return nil
+    end
+    local slotName = slots[1]
+    local new = Score(gq, link, slotName)
+    if new <= 0 then
+        return nil
+    end
+    local best
+    for _, invSlot in ipairs(slots[2]) do
+        local worn = GetInventoryItemLink("player", invSlot)
+        local old = WornScore(gq, worn, slotName)
+        if info.equipLoc == "INVTYPE_2HWEAPON" then
+            old = old + WornScore(gq, GetInventoryItemLink("player", 17), "SecondaryHand")
+            worn = worn or GetInventoryItemLink("player", 17)
+        elseif invSlot == 17 and not worn then
+            -- Mão secundária vazia por causa de uma arma de duas mãos: compara com ela.
+            local main = GetInventoryItemLink("player", 16)
+            if main and select(4, GetItemInfoInstant(main)) == "INVTYPE_2HWEAPON" then
+                worn, old = main, WornScore(gq, main, "MainHand")
+            end
+        end
+        if not best or old < best.old then
+            best = { slot = invSlot, new = new, old = old, empty = worn == nil }
+        end
+    end
+    return best
+end
+
+function GearQuestGear.IsUpgrade(result)
+    return result ~= nil and result.new > result.old
+end
+
+-- % sobre o equipado, ou nil quando o slot está vazio (ou o equipado não pontua).
+function GearQuestGear.Percent(result)
+    if not result or result.empty or result.old <= 0 then
+        return nil
+    end
+    return math.floor((result.new - result.old) / result.old * 100 + 0.5)
+end
+
+-- "yes", "level" (só no nível dado) ou nil quando a classe não usa.
+function GearQuestGear:Wearable(info, _, _, link)
+    local gq = GQ()
+    if not gq or not info then
+        return nil
+    end
+    local itemID = info.itemID or GearQuestGear.ItemId(link)
+    local okSkill, skill = pcall(gq.Equip.PlayerHasWeaponSkill, gq.Equip, itemID)
+    if okSkill and skill == false then
+        return nil
+    end
+    local slotName = GQ_SLOTS[info.equipLoc] and GQ_SLOTS[info.equipLoc][1]
+    if gq.Equip.SlotUsesArmorSubclass and gq.Equip:SlotUsesArmorSubclass(slotName) then
+        local okArmor, subclass = pcall(gq.Equip.GetItemArmorSubclass, gq.Equip, itemID)
+        if okArmor and subclass then
+            local _, classFile = UnitClass("player")
+            if not gq.Equip:ClassCanWearArmorSubclass(subclass, classFile, MAX_PLAYER_LEVEL or 60) then
+                return nil
+            end
+            if not gq.Equip:ClassCanWearArmorSubclass(subclass, classFile, UnitLevel("player")) then
+                return "level", 40
+            end
+        end
+    end
+    if (info.minLevel or 0) > UnitLevel("player") then
+        return "level", info.minLevel
+    end
+    return "yes"
+end
+
+function GearQuestGear:Role()
+    local gq = GQ()
+    local ok, spec = pcall(function()
+        return gq:GetEffectiveSpec()
+    end)
+    return ok and spec or ""
+end
+
+function GearQuestGear:RoleName(spec)
+    local gq = GQ()
+    if gq and gq.Spec and gq.Spec.GetSpecLabel and spec and spec ~= "" then
+        local ok, label = pcall(gq.Spec.GetSpecLabel, gq.Spec, spec)
+        if ok and type(label) == "string" then
+            return label .. ", GearQuest"
+        end
+    end
+    return "GearQuest"
+end
+
+-- Quem compara equipamento: o GearQuest Forever se estiver ativo, senão o QuestMaster.
+function Gear.QuestMaster()
+    if GQ() then
+        return GearQuestGear
+    end
+    return QuestMasterGear()
+end
+Gear.Comparer = Gear.QuestMaster
 
 -- O que está equipado agora, slot -> link, nos slots que o Gear Score conta.
 local function WornLinks(score)
@@ -223,7 +410,7 @@ events:SetScript("OnEvent", function()
 end)
 
 Qolly.RegisterModule("gear", {
-    help = "list (melhorias na aba Qolly da AH, precisa do QuestMaster) | gs (diagnóstico do Gear Score)",
+    help = "list (melhorias na aba Qolly da AH, precisa do GearQuest Forever ou do QuestMaster) | gs (diagnóstico do Gear Score)",
     command = function(input)
         if strtrim(input):lower() == "gs" then
             Gear.DebugScore()

@@ -73,6 +73,13 @@ local function ProfessionInfo()
     end
 end
 
+-- Nome da profissão aberta agora na janela, ou nil.
+function Professions.OpenName()
+    if ProfessionsFrame and ProfessionsFrame:IsShown() and OwnWindow() then
+        return (ProfessionInfo())
+    end
+end
+
 local function ReadRecipe(recipeID, info)
     local recipe = Craft.Recipe.Read(recipeID)
     if not recipe then
@@ -126,8 +133,12 @@ local function ReadOpenProfession()
             C_Timer.After(0, Step)
             return
         end
+        local old = Book()[name]
         Book()[name] = { skill = skill, max = max, at = time(), recipes = found }
-        Qolly.Log(("Profissões: %s %d/%d, %d receitas lidas."):format(name, skill, max, #found))
+        -- Relê a cada craft; no log só quando muda algo, para não encher.
+        if not old or old.max ~= max or #old.recipes ~= #found or math.floor(skill / 25) ~= math.floor(old.skill / 25) then
+            Qolly.Log(("Profissões: %s %d/%d, %d receitas lidas."):format(name, skill, max, #found))
+        end
         Professions.Refresh()
     end
     Step()
@@ -203,18 +214,166 @@ local function Evaluate(recipe)
     end
     return result
 end
+Professions.Evaluate = Evaluate
+
+-- Receitas (itens que ensinam) à venda --------------------------------------------------
+
+-- Os itens de receita que apareceram no scan, pelo nome sem o prefixo ("Receita: ",
+-- "Padrão: "...). O nome do item é o da receita ou o do item que ela faz. Montado uma
+-- vez por scan; nomes que o jogo ainda não carregou entram quando chegam.
+local RECIPE_CLASS = Enum.ItemClass and Enum.ItemClass.Recipe or 9
+local scrollIndex = { scan = nil, byName = {}, byOutput = {}, keyOf = {}, pending = {} }
+-- Nomes das receitas da profissão mostrada: um item de receita com o nome exato de outra
+-- receita não é usado para esta só porque faz o mesmo item (Vida em Terra / Fogo em Terra).
+local recipeNames = {}
+
+-- "Transmutar: Vida em Terra" e "Receita: Transmutar Vida em Terra" viram a mesma chave.
+local function ScrollKey(text)
+    if type(text) ~= "string" or Qolly.IsSecret(text) then
+        return nil
+    end
+    local key = strtrim((text:lower():gsub("[:%-]", " "):gsub("%s+", " ")))
+    return key ~= "" and key or nil
+end
+
+-- O item que a receita faz vem no tooltip dela. Serve quando o nome do item de receita
+-- não bate com o da receita (a tradução às vezes difere). Item feito por dois itens de
+-- receita diferentes fica ambíguo e não entra.
+local function IndexOutputs(itemID)
+    if not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then
+        return
+    end
+    local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+    if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then
+        return
+    end
+    for index = 2, #data.lines do
+        local key = ScrollKey(data.lines[index].leftText)
+        if key then
+            local known = scrollIndex.byOutput[key]
+            scrollIndex.byOutput[key] = (known == nil or known == itemID) and itemID or false
+        end
+    end
+end
+
+local function IndexScroll(itemID)
+    local name = C_Item.GetItemNameByID(itemID)
+    if not name then
+        C_Item.RequestLoadItemDataByID(itemID)
+        scrollIndex.pending[itemID] = true
+        return
+    end
+    scrollIndex.pending[itemID] = nil
+    local key = ScrollKey(name:match("^[^:]+:%s*(.+)$") or name)
+    if key then
+        scrollIndex.byName[key] = itemID
+        scrollIndex.keyOf[itemID] = key
+    end
+    IndexOutputs(itemID)
+end
+
+local function ScrollIndex()
+    if scrollIndex.scan ~= Craft.db.scanTime then
+        scrollIndex = { scan = Craft.db.scanTime, byName = {}, byOutput = {}, keyOf = {}, pending = {} }
+        for itemID in pairs(Craft.db.prices) do
+            local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+            if classID == RECIPE_CLASS then
+                IndexScroll(itemID)
+            end
+        end
+    elseif next(scrollIndex.pending) then
+        for itemID in pairs(scrollIndex.pending) do
+            IndexScroll(itemID)
+        end
+    end
+    return scrollIndex
+end
+
+-- Item de receita à venda que ensina esta receita: itemID, preço, quantos à venda.
+-- Só do scan mais recente: anúncio de scans antigos provavelmente já foi vendido.
+local function ScrollFor(recipe)
+    local index = ScrollIndex()
+    local itemID = index.byName[ScrollKey(recipe.n)]
+    local outKey = recipe.out and ScrollKey(C_Item.GetItemNameByID(recipe.out))
+    if not itemID and outKey then
+        itemID = index.byName[outKey] or index.byOutput[outKey] or nil
+        local key = itemID and index.keyOf[itemID]
+        if key and recipeNames[key] then
+            itemID = nil
+        end
+    end
+    local row = itemID and Craft.db.prices[itemID]
+    if row and row[3] == Craft.db.scanTime then
+        return itemID, row[1], row[2]
+    end
+end
+Professions.ScrollFor = ScrollFor
+
+-- /qolly craft receitas: grava no log, por profissão, qual item de receita foi ligado a
+-- cada receita não aprendida e quais itens de receita da AH não casaram com nenhuma.
+-- Serve para conferir a ligação por nome (lido do QollyDB.log depois do /reload).
+function Professions.Audit()
+    local index = ScrollIndex()
+    local used, matched, missing = {}, 0, 0
+    for name, book in pairs(Book()) do
+        recipeNames = {}
+        for _, recipe in ipairs(book.recipes) do
+            local key = ScrollKey(recipe.n)
+            if key then
+                recipeNames[key] = true
+            end
+        end
+        for _, recipe in ipairs(book.recipes) do
+            if not recipe.learned then
+                local itemID, price, qty = ScrollFor(recipe)
+                if itemID then
+                    used[itemID] = true
+                    matched = matched + 1
+                    Qolly.Log(("Receitas AH: %s | %s (%d) -> item %d %s, %s, %d à venda"):format(name, recipe.n,
+                        recipe.id, itemID, C_Item.GetItemNameByID(itemID) or "?", Qolly.Money(price), qty))
+                else
+                    missing = missing + 1
+                    Qolly.Log(("Receitas AH: %s | %s (%d) -> nenhuma"):format(name, recipe.n, recipe.id))
+                end
+            end
+        end
+    end
+    local loose = 0
+    for itemID in pairs(index.keyOf) do
+        local row = Craft.db.prices[itemID]
+        if not used[itemID] and row and row[3] == Craft.db.scanTime then
+            loose = loose + 1
+            local subclass = select(7, C_Item.GetItemInfoInstant(itemID))
+            Qolly.Log(("Receitas AH: sem receita | item %d %s (tipo %s), %s, %d à venda"):format(itemID,
+                C_Item.GetItemNameByID(itemID) or "?", tostring(subclass), Qolly.Money(row[1]), row[2]))
+        end
+    end
+    local waiting = 0
+    for _ in pairs(index.pending) do
+        waiting = waiting + 1
+    end
+    Qolly.Print(("Receitas na AH: %d ligadas, %d sem anúncio, %d itens de receita sem receita sua, %d nomes ainda carregando. Detalhes no log (/reload grava)."):format(
+        matched, missing, loose, waiting))
+end
 
 -- Página ---------------------------------------------------------------------------------
 
 local ROW_HEIGHT = 20
 local LINE = 13
-local ACCOUNT_LINES = 13
+local ACCOUNT_LINES = 15
+-- sort: a coluna ordena a lista quando o cabeçalho é clicado.
 local COLUMNS = {
-    { label = "Receita", x = 8, width = 290 },
-    { label = "Mats", x = 304, width = 100, right = true },
-    { label = "Venda (-5%)", x = 410, width = 100, right = true },
-    { label = "Lucro", x = 516, width = 110, right = true },
-    { label = "%", x = 632, width = 70, right = true },
+    { label = "Receita", x = 8, width = 250 },
+    { label = "Mats", x = 262, width = 88, right = true },
+    { label = "Venda (-5%)", x = 354, width = 88, right = true },
+    { label = "Lucro", x = 446, width = 96, right = true, sort = "profit" },
+    { label = "%", x = 546, width = 58, right = true, sort = "pct" },
+    { label = "Receita na AH", x = 610, width = 92, right = true, sort = "scroll" },
+}
+local SORT_TIPS = {
+    profit = "Ordenar pelo lucro por craft.",
+    pct = "Ordenar pelo ganho em % sobre o custo dos mats.",
+    scroll = "Receitas à venda na AH primeiro, da mais barata.",
 }
 
 local frame
@@ -268,12 +427,43 @@ local function RecipeName(recipe)
     return (difficulty and difficulty.color or "") .. recipe.n .. "|r"
 end
 
-local function Visible(recipe, result)
+-- A busca acha pelo nome da receita, do item que ela faz ou de qualquer mat.
+local function Matches(recipe, query)
+    if query == "" then
+        return true
+    end
+    local function Has(text)
+        return type(text) == "string" and text:lower():find(query, 1, true) ~= nil
+    end
+    if Has(recipe.n) or (recipe.out and Has(C_Item.GetItemNameByID(recipe.out))) then
+        return true
+    end
+    for _, reagent in ipairs(recipe.r) do
+        for _, itemID in ipairs(reagent[2]) do
+            if Has(C_Item.GetItemNameByID(itemID)) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function SearchText()
+    return frame.search and strtrim(frame.search:GetText() or ""):lower() or ""
+end
+
+-- Buscando, "Sobem skill" não esconde nada: a busca olha a profissão inteira. Com a
+-- profissão no máximo nada mais sobe, então o filtro também não esconde: senão uma
+-- receita recém-aprendida (já cinza) sumiria da lista de lucro.
+local function Visible(recipe, result, query, capped)
     local filter = Craft.db.profFilter or "skill"
+    if not Matches(recipe, query) then
+        return false
+    end
     if not recipe.learned and not Craft.db.profUnlearned then
         return false
     end
-    if filter == "skill" and recipe.learned and recipe.d == TRIVIAL then
+    if filter == "skill" and not capped and query == "" and recipe.learned and recipe.d == TRIVIAL then
         return false
     end
     if Craft.db.profOnlyProfit and not (result.profit and result.profit > 0) then
@@ -299,6 +489,34 @@ local function AccountLine(index)
         accountLines[index] = line
     end
     return line
+end
+
+local function Day(when)
+    return date("%d/%m %H:%M", when)
+end
+
+-- Duas linhas com o histórico da receita (Craft.History), embaixo da conta.
+local function HistoryLines(recipe, Add)
+    local History = Craft.History
+    local summary = History.Summary(recipe)
+    if not summary then
+        if History.Tracked(Current()) then
+            Add(GREY .. "  Histórico: começa no próximo scan da AH.|r")
+        end
+        return
+    end
+    local head = ("  Histórico: %d scans desde %s"):format(summary.count, Day(summary.since))
+    if summary.average then
+        Add(GOLD .. head .. "|r" .. ("  ·  lucro médio %s (de %s a %s)"):format(
+            Colored(summary.average, Signed(summary.average)), Signed(summary.low), Signed(summary.high)))
+    else
+        Add(GOLD .. head .. "|r" .. GREY .. "  ·  nunca esteve na AH|r")
+    end
+    if summary.first then
+        local note = summary.empty > 0 and ("  ·  %d scans sem nenhum à venda"):format(summary.empty) or ""
+        Add(("  Venda de %s para %s, à venda de %d para %d%s"):format(Qolly.Money(summary.first[3]), Qolly.Money(summary.last[3]),
+            summary.first[4], summary.last[4], note), GREY .. "detalhes no mouse|r")
+    end
 end
 
 local function ShowAccount(recipe)
@@ -337,6 +555,18 @@ local function ShowAccount(recipe)
         if result.missing > 0 then
             Add(RED .. ("  %d mat(s) sem preço ficaram fora do custo: o lucro está otimista.|r"):format(result.missing))
         end
+        local scrollID, scrollPrice, scrollQty
+        if not recipe.learned then
+            scrollID, scrollPrice, scrollQty = ScrollFor(recipe)
+        end
+        if scrollID then
+            local payback = ""
+            if result.profit and result.profit > 0 then
+                payback = ("se paga em %d crafts"):format(math.ceil(scrollPrice / result.profit))
+            end
+            Add(("  %s na AH a %s (%d à venda)"):format(ItemName(scrollID), Qolly.Money(scrollPrice), scrollQty), payback)
+        end
+        HistoryLines(recipe, Add)
     end
     for index = 1, math.max(#out, #accountLines) do
         local line = AccountLine(index)
@@ -354,8 +584,25 @@ local function ShowRowTip(row)
         GameTooltip:SetItemByID(row.recipe.out)
         GameTooltip:AddLine(" ")
     end
+    local entries = Craft.History.Entries(row.recipe.id)
+    if entries and #entries > 0 then
+        GameTooltip:AddLine(Qolly.TAG .. "Histórico (últimos scans)")
+        GameTooltip:AddDoubleLine("quando · venda · à venda", "lucro", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+        for index = #entries, math.max(1, #entries - 11), -1 do
+            local entry = entries[index]
+            local profit = Craft.History.Profit(row.recipe, entry)
+            local sale = entry[3] > 0 and (Qolly.Money(entry[3]) .. " · " .. entry[4]) or "esgotado"
+            GameTooltip:AddDoubleLine(Day(entry[1]) .. " · " .. sale,
+                profit and Colored(profit, Signed(profit)) or "-", 1, 1, 1, 1, 1, 1)
+        end
+        GameTooltip:AddLine(" ")
+    end
     GameTooltip:AddLine(Qolly.TAG .. "clique: ver a conta embaixo", 0.6, 0.6, 0.6)
-    GameTooltip:AddLine(Qolly.TAG .. "botão direito: buscar o item na AH", 0.6, 0.6, 0.6)
+    if row.scrollID then
+        GameTooltip:AddLine(Qolly.TAG .. "botão direito: buscar a receita na AH", 0.6, 0.6, 0.6)
+    else
+        GameTooltip:AddLine(Qolly.TAG .. "botão direito: buscar o item na AH", 0.6, 0.6, 0.6)
+    end
     GameTooltip:Show()
 end
 
@@ -389,7 +636,9 @@ local function Row(index)
     row:SetScript("OnLeave", GameTooltip_Hide)
     row:SetScript("OnClick", function(self, button)
         if button == "RightButton" then
-            if self.recipe.out then
+            if self.scrollID then
+                AH.Browse(ItemName(self.scrollID))
+            elseif self.recipe.out then
                 AH.Browse(ItemName(self.recipe.out))
             end
             return
@@ -460,7 +709,7 @@ function Professions.Refresh()
             button:UnlockHighlight()
         end
     end
-    frame.unlearned:SetChecked(Craft.db.profUnlearned == true)
+    frame.unlearned:SetChecked(Craft.db.profUnlearned ~= true)
     frame.onlyProfit:SetChecked(Craft.db.profOnlyProfit == true)
 
     if not book then
@@ -473,22 +722,53 @@ function Professions.Refresh()
     end
 
     local list = {}
+    local query = SearchText()
+    recipeNames = {}
     for _, recipe in ipairs(book.recipes) do
-        local result = Evaluate(recipe)
-        if Visible(recipe, result) then
-            list[#list + 1] = { recipe = recipe, result = result }
+        local key = ScrollKey(recipe.n)
+        if key then
+            recipeNames[key] = true
         end
     end
-    table.sort(list, function(a, b)
-        local pa, pb = a.result.profit, b.result.profit
-        if (pa ~= nil) ~= (pb ~= nil) then
-            return pa ~= nil
+    for _, recipe in ipairs(book.recipes) do
+        local result = Evaluate(recipe)
+        if Visible(recipe, result, query, book.skill >= book.max) then
+            local scrollID, scrollPrice, scrollQty
+            if not recipe.learned then
+                scrollID, scrollPrice, scrollQty = ScrollFor(recipe)
+            end
+            list[#list + 1] = { recipe = recipe, result = result, scrollID = scrollID, scrollPrice = scrollPrice,
+                scrollQty = scrollQty }
         end
-        if pa and pa ~= pb then
+    end
+    -- Valor de ordenação: maior primeiro; nil vai para o fim.
+    local sort = Craft.db.profSort or "profit"
+    local function Key(entry)
+        if sort == "pct" then
+            return entry.result.pct
+        elseif sort == "scroll" then
+            return entry.scrollPrice and -entry.scrollPrice
+        end
+        return entry.result.profit
+    end
+    table.sort(list, function(a, b)
+        local ka, kb = Key(a), Key(b)
+        if (ka ~= nil) ~= (kb ~= nil) then
+            return ka ~= nil
+        end
+        if ka and ka ~= kb then
+            return ka > kb
+        end
+        local pa, pb = a.result.profit or -math.huge, b.result.profit or -math.huge
+        if pa ~= pb then
             return pa > pb
         end
         return a.recipe.n < b.recipe.n
     end)
+    for _, header in ipairs(frame.headers) do
+        local spec = header.spec
+        header.text:SetText(spec.sort == sort and (GOLD .. spec.label .. " *|r") or spec.label)
+    end
 
     local width = frame.scroll:GetWidth()
     local selected
@@ -502,6 +782,12 @@ function Professions.Refresh()
         row.cells[3]:SetText(result.net and Qolly.Money(result.net) or (GREY .. "sem preço|r"))
         row.cells[4]:SetText(result.profit and Colored(result.profit, Signed(result.profit)) or (GREY .. "-|r"))
         row.cells[5]:SetText(result.pct and Colored(result.pct, Pct(result.pct)) or "")
+        row.scrollID = entry.scrollID
+        if entry.scrollID then
+            row.cells[6]:SetText(Qolly.Money(entry.scrollPrice) .. GREY .. (" (%d)"):format(entry.scrollQty) .. "|r")
+        else
+            row.cells[6]:SetText(recipe.learned and "" or (GREY .. "-|r"))
+        end
         row.selected:SetShown(recipe.id == Craft.db.profSelected)
         if recipe.id == Craft.db.profSelected then
             selected = recipe
@@ -522,7 +808,8 @@ function Professions.Refresh()
         scan and ("preços do scan de há " .. scan) or "faça um scan da AH para os preços"))
 end
 
-local function CheckButton(label, x, key)
+-- invert: marcado quer dizer db[key] falso ("Só as que eu tenho" = não mostrar as não aprendidas).
+local function CheckButton(label, x, key, invert)
     local check = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
     check:SetSize(22, 22)
     check:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -32)
@@ -530,7 +817,11 @@ local function CheckButton(label, x, key)
     text:SetPoint("LEFT", check, "RIGHT", 2, 0)
     text:SetText(label)
     check:SetScript("OnClick", function(self)
-        Craft.db[key] = self:GetChecked() and true or false
+        local checked = self:GetChecked() and true or false
+        if invert then
+            checked = not checked
+        end
+        Craft.db[key] = checked
         Professions.Refresh()
     end)
     return check
@@ -564,15 +855,88 @@ local function CreatePage(parent)
         previous = button
     end
     frame.onlyProfit = CheckButton("Só com lucro", 224, "profOnlyProfit")
-    frame.unlearned = CheckButton("Mostrar não aprendidas", 334, "profUnlearned")
+    frame.unlearned = CheckButton("Só as que eu tenho", 334, "profUnlearned", true)
+    frame.unlearned:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(Qolly.TAG .. "Só as que eu tenho")
+        GameTooltip:AddLine("Esconde as receitas que você ainda não aprendeu.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    frame.unlearned:HookScript("OnLeave", GameTooltip_Hide)
 
-    for _, column in ipairs(COLUMNS) do
-        local header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        header:SetPoint("TOPLEFT", frame, "TOPLEFT", 4 + column.x, -62)
-        header:SetWidth(column.width)
-        header:SetJustifyH(column.right and "RIGHT" or "LEFT")
-        header:SetText(column.label)
+    local ok, search = pcall(CreateFrame, "EditBox", nil, frame, "SearchBoxTemplate")
+    if not ok then
+        search = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+        search:SetAutoFocus(false)
     end
+    search:SetHeight(20)
+    search:SetPoint("TOPLEFT", frame, "TOPLEFT", 520, -33)
+    search:SetPoint("RIGHT", frame, "RIGHT", -10, 0)
+    search:HookScript("OnTextChanged", function()
+        Qolly.Safe("profissões", Professions.Refresh)
+    end)
+    search:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    search:SetScript("OnEnterPressed", EditBox_ClearFocus or function(self)
+        self:ClearFocus()
+    end)
+    search:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(Qolly.TAG .. "Buscar")
+        GameTooltip:AddLine("Nome da receita, do item ou de um mat. Buscando, \"Sobem skill\" não esconde as cinzas.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    search:HookScript("OnLeave", GameTooltip_Hide)
+    frame.search = search
+
+    frame.headers = {}
+    for _, column in ipairs(COLUMNS) do
+        local header = CreateFrame("Button", nil, frame)
+        header:SetPoint("TOPLEFT", frame, "TOPLEFT", 4 + column.x, -59)
+        header:SetSize(column.width, 16)
+        header.spec = column
+        header.text = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        header.text:SetAllPoints()
+        header.text:SetJustifyH(column.right and "RIGHT" or "LEFT")
+        header.text:SetText(column.label)
+        if column.sort then
+            local highlight = header:CreateTexture(nil, "HIGHLIGHT")
+            highlight:SetAllPoints()
+            highlight:SetColorTexture(1, 1, 1, 0.08)
+            header:SetScript("OnClick", function()
+                Craft.db.profSort = column.sort
+                Professions.Refresh()
+            end)
+            header:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(Qolly.TAG .. column.label)
+                GameTooltip:AddLine(SORT_TIPS[column.sort], 1, 1, 1, true)
+                if column.sort == "scroll" then
+                    GameTooltip:AddLine("Só as receitas que você não tem, com o preço e quantas à venda no último scan.",
+                        0.8, 0.8, 0.8, true)
+                end
+                GameTooltip:Show()
+            end)
+            header:SetScript("OnLeave", GameTooltip_Hide)
+        end
+        frame.headers[#frame.headers + 1] = header
+    end
+
+    -- Nome de item de receita que chegou depois: a coluna "Receita na AH" completa.
+    local pendingRefresh
+    frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    frame:SetScript("OnEvent", function()
+        if pendingRefresh or not next(scrollIndex.pending) or not frame:IsVisible() then
+            return
+        end
+        pendingRefresh = true
+        C_Timer.After(0.5, function()
+            pendingRefresh = false
+            Qolly.Safe("profissões", Professions.Refresh)
+        end)
+    end)
 
     local accountHeight = 8 + ACCOUNT_LINES * LINE + 6
     frame.account = CreateFrame("Frame", nil, frame)
