@@ -575,9 +575,9 @@ end
 -- Retrato e título no alto, seções numa coluna à esquerda (ícone + nome) e, à direita,
 -- a seção escolhida: título, descrição e as opções com a explicação de cada uma.
 
-local WIDTH, HEIGHT = 840, 520
-local NAV_WIDTH = 180
-local NAV_ROW = 40
+local WIDTH, HEIGHT = 860, 600
+local NAV_WIDTH = 190
+local NAV_ROW = 28
 local CONTENT_WIDTH = WIDTH - NAV_WIDTH - 26
 
 local pages, navButtons = {}, {}
@@ -688,11 +688,24 @@ local function Page(section)
     return page
 end
 
+-- Rola o menu até o botão da seção, se ele estiver fora da vista.
+local function ShowNav(index)
+    local scroll = panel.navScroll
+    local top, bottom = 6 + (index - 1) * NAV_ROW, 6 + index * NAV_ROW
+    local offset, height = scroll:GetVerticalScroll(), scroll:GetHeight()
+    if top < offset then
+        scroll:SetVerticalScroll(math.max(0, top - 6))
+    elseif bottom > offset + height then
+        scroll:SetVerticalScroll(math.min(scroll:GetVerticalScrollRange(), bottom - height + 6))
+    end
+end
+
 local function Select(index)
     db.section = index
     for i, navButton in ipairs(navButtons) do
         navButton.selected:SetShown(i == index)
     end
+    ShowNav(index)
     if not pages[index] then
         pages[index] = Page(sections[index])
     end
@@ -709,20 +722,23 @@ local function Select(index)
 end
 
 local function NavButton(index, section)
-    local navButton = CreateFrame("Button", nil, panel.nav)
-    navButton:SetSize(NAV_WIDTH - 12, NAV_ROW - 4)
-    navButton:SetPoint("TOPLEFT", panel.nav, "TOPLEFT", 6, -6 - (index - 1) * NAV_ROW)
+    local navButton = CreateFrame("Button", nil, panel.navList)
+    navButton:SetSize(NAV_WIDTH - 12, NAV_ROW - 2)
+    navButton:SetPoint("TOPLEFT", panel.navList, "TOPLEFT", 0, -6 - (index - 1) * NAV_ROW)
     navButton.selected = navButton:CreateTexture(nil, "BACKGROUND")
     navButton.selected:SetAllPoints()
     navButton.selected:SetColorTexture(1, 0.82, 0, 0.18)
     navButton.selected:Hide()
     navButton:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight", "ADD")
     local icon = navButton:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(28, 28)
+    icon:SetSize(22, 22)
     icon:SetPoint("LEFT", navButton, "LEFT", 4, 0)
     icon:SetTexture(section.icon)
     local label = navButton:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    label:SetPoint("LEFT", icon, "RIGHT", 8, 0)
+    label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+    label:SetPoint("RIGHT", navButton, "RIGHT", -4, 0)
+    label:SetJustifyH("LEFT")
+    label:SetWordWrap(false)
     label:SetText(section.title)
     navButton:SetScript("OnClick", function()
         Select(index)
@@ -762,6 +778,18 @@ local function CreatePanel()
     panel.nav:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -66)
     panel.nav:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 10, 28)
     panel.nav:SetWidth(NAV_WIDTH)
+    -- O menu rola (roda do mouse) quando as seções não cabem na altura.
+    panel.navScroll = CreateFrame("ScrollFrame", nil, panel.nav)
+    panel.navScroll:SetPoint("TOPLEFT", panel.nav, "TOPLEFT", 6, -2)
+    panel.navScroll:SetPoint("BOTTOMRIGHT", panel.nav, "BOTTOMRIGHT", -6, 4)
+    panel.navList = CreateFrame("Frame", nil, panel.navScroll)
+    panel.navList:SetSize(NAV_WIDTH - 12, 1)
+    panel.navScroll:SetScrollChild(panel.navList)
+    panel.navScroll:EnableMouseWheel(true)
+    panel.navScroll:SetScript("OnMouseWheel", function(self, delta)
+        local offset = self:GetVerticalScroll() - delta * NAV_ROW * 2
+        self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), offset)))
+    end)
 
     panel.content = Frame("Frame", nil, panel, "InsetFrameTemplate")
     panel.content:SetPoint("TOPLEFT", panel, "TOPLEFT", NAV_WIDTH + 16, -30)
@@ -775,6 +803,7 @@ local function CreatePanel()
     for index, section in ipairs(sections) do
         NavButton(index, section)
     end
+    panel.navList:SetHeight(12 + #sections * NAV_ROW)
 
     -- Mudanças feitas por comando ou pelo filtro do mapa aparecem ao reabrir.
     panel:SetScript("OnShow", function()
