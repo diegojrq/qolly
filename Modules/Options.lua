@@ -299,12 +299,62 @@ local function Sections()
         {
             title = "Missões concluídas",
             icon = "Interface/Icons/INV_Misc_Book_11",
-            description = "Aba lateral no mapa com as missões que você já fez, por zona, com busca. Seguindo o mapa, mostra quantas da zona você fez e as que faltam; clicar numa que falta marca onde pegar. Com uma missão aberta no diário, mostra a cadeia dela. Zonas e o que falta vêm do QuestMaster; a cadeia, do QuestMaster ou do Questie. Sem nenhum dos dois, só a lista do que você fez.",
+            description = "Aba lateral no mapa com as missões que você já fez, por zona, com busca. Seguindo o mapa, mostra quantas da zona você fez e as que faltam; clicar numa que falta marca onde pegar. Com uma missão aberta no diário, mostra a cadeia dela. \"Pegar antes de ir\" lista as missões que você pega fora da zona aberta no mapa e que mandam para ela. Zonas e o que falta vêm do QuestMaster; a cadeia, do QuestMaster ou do Questie; \"Pegar antes de ir\", do Questie.",
             {
                 label = "Ligar missões concluídas",
                 tip = "/qolly concluidas abre o mapa com a lista.",
                 get = function() return Qolly.CompletedQuests.IsEnabled() end,
                 set = function(on) Qolly.CompletedQuests.SetEnabled(on) end,
+            },
+            {
+                label = "Pegar antes de ir",
+                tip = "Abra o mapa numa zona: aparecem as missões de fora que mandam para ela, agrupadas por onde pegar.",
+                disabled = function() return not (Qolly.ZoneLeads and Qolly.ZoneLeads.Available()) and "precisa do Questie" or nil end,
+                get = function() return Qolly.CompletedQuests.Get("leads") end,
+                set = function(on) Qolly.CompletedQuests.Set("leads", on) end,
+            },
+        },
+        {
+            title = "Receitas da zona",
+            icon = "Interface/Icons/INV_Scroll_03",
+            description = "Aba lateral no mapa com as receitas de profissão da zona aberta nele: quem vende (NPC com coordenada, preço, estoque limitado, reputação) e de que mob dropa (com nível, coordenada e chance). Clicar marca o lugar no mapa; Shift+clique numa receita linka no chat. Dá para mostrar só as das suas profissões e esconder as que você já sabe. Drop mundial não entra. Os dados vêm com o Qolly, sem precisar de outro addon: receitas e vendedores do ForeverDB.net (https://foreverdb.net); drops e onde os mobs nascem do CMaNGOS classic-db (dado do Classic). Com o Questie ligado, entram também os mobs e vendedores das zonas novas do Forever (que o Classic não tem), e os nomes saem em português.",
+            {
+                label = "Ligar receitas da zona",
+                tip = "/qolly receitas abre o mapa com a lista.",
+                disabled = function() return not (Qolly.ZoneRecipes and Qolly.ZoneRecipes.Available()) and "faltam os dados" or nil end,
+                get = function() return Qolly.ZoneRecipes.IsEnabled() end,
+                set = function(on) Qolly.ZoneRecipes.SetEnabled(on) end,
+            },
+        },
+        {
+            title = "LootDex",
+            icon = "Interface/Icons/INV_Misc_Book_09",
+            description = "Bestiário offline do LootDex, feito por Urubudo e trazido para o Qolly com os créditos dele: busque uma criatura por nome (em inglês) ou ID e veja os drops (com chance e filtros de tipo, raridade e slot), as quests e onde ela fica. \"Nearby\" lista os bichos que aparecem por perto. Vem como o addon à parte Qolly_LootDex, que só carrega quando você abre (os dados são grandes). Dados de referência do Classic (CMaNGOS classic-db e WoW Forever Friends): podem diferir no Forever. LootDex é GPL-3.0: https://github.com/renexe/wowloothelp",
+            actions = {
+                { label = "Abrir o bestiário", run = function() Qolly.LootDex.Open("") end },
+                { label = "Abrir o Nearby", run = function() Qolly.LootDex.Open("nearby") end },
+            },
+        },
+        {
+            title = "Maldições (bruxo)",
+            icon = "Interface/Icons/Spell_Shadow_CurseOfSargeras",
+            description = "Círculo de maldições: ponha uma tecla em Teclas > Qolly > \"Maldição: círculo\" (por exemplo Alt+1). Segure a tecla e o círculo abre em volta do mouse com as maldições que você conhece; aponte para uma e solte: ela é lançada no alvo. Soltar no X do meio cancela. Funciona em combate.",
+            {
+                label = "Ligar círculo de maldições",
+                tip = "Mostra só as maldições que você já aprendeu.",
+                disabled = function()
+                    local _, class = UnitClass("player")
+                    return class ~= "WARLOCK" and "só para bruxo" or nil
+                end,
+                get = function() return Qolly.Curses.IsEnabled() end,
+                set = function(on) Qolly.Curses.SetEnabled(on) end,
+            },
+            { kind = "preview", create = function(parent) return Qolly.Curses.MoveButton(parent) end },
+            {
+                label = "Abrir no mouse",
+                tip = "Desligado: abre sempre no lugar escolhido em \"Posicionar o círculo\". A fatia é escolhida pela direção em que você move o mouse depois de apertar a tecla.",
+                get = function() return Qolly.Curses.GetOption("atMouse") end,
+                set = function(on) Qolly.Curses.SetOption("atMouse", on) end,
             },
         },
         {

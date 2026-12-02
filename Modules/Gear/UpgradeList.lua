@@ -158,12 +158,18 @@ local function StatusText()
         return ("Calculando melhorias... %d%%"):format((Gear.progress or 0) * 100)
     elseif not Gear.db.scanTime then
         return "Sem scan ainda: clique em Scan da AH, à esquerda."
+    elseif Gear.state ~= "done" then
+        return ("Scan de há %s guardado: clique em Recalcular para ver as melhorias."):format(
+            Qolly.Ago(time() - Gear.db.scanTime))
     end
     local count = ("%d melhorias"):format(#Gear.upgrades)
     if filterIndex ~= 1 then
         count = ("%d de %d em %s"):format(shownCount, #Gear.upgrades, FILTERS[filterIndex].label)
     end
     local text = GRAY .. ("%s · scan de há %s|r"):format(count, Qolly.Ago(time() - Gear.db.scanTime))
+    if Gear.NeedsEvaluate() then
+        text = text .. "   |cffffd200equipamento ou nível mudou: Recalcular|r"
+    end
     if Gear.scoreNow then
         text = "Seu GS: " .. Gear.Score.Colored(Gear.scoreNow, UnitLevel("player")) .. "   " .. text
     end
@@ -262,7 +268,25 @@ local function CreateWindow(parent)
 
     local byPrice = SortButton("Preço", "price")
     local byPercent = SortButton("Melhoria", "percent", byPrice)
-    SortButton("GS", "score", byPercent)
+    local byScore = SortButton("GS", "score", byPercent)
+
+    -- O cálculo pesa: só roda no fim do scan ou neste botão, nunca ao abrir a AH.
+    local recalc = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    recalc:SetSize(90, 20)
+    recalc:SetPoint("LEFT", byScore, "RIGHT", 12, 0)
+    recalc:SetText("Recalcular")
+    recalc:SetScript("OnClick", function()
+        if Gear.state ~= "working" and Gear.db.candidates then
+            Qolly.Safe("melhorias", Gear.Evaluate)
+        end
+    end)
+    recalc:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(Qolly.TAG .. "recalcular melhorias")
+        GameTooltip:AddLine("Refaz a lista com o último scan, o seu nível e o que está equipado agora.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    recalc:SetScript("OnLeave", GameTooltip_Hide)
 
     status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     status:SetPoint("TOPLEFT", byPrice, "BOTTOMLEFT", 0, -6)
@@ -280,13 +304,9 @@ local function CreateWindow(parent)
         content:SetWidth(width)
     end)
 
+    -- Abrir a página só mostra a lista pronta: recalcular deixava a AH lenta toda vez.
     frame:SetScript("OnShow", function()
-        -- Só recalcula se scan, nível, papel ou equipamento mudaram desde o último cálculo.
-        if Gear.NeedsEvaluate() then
-            Qolly.Safe("melhorias", Gear.Evaluate)
-        else
-            Qolly.Safe("lista de melhorias", List.Refresh)
-        end
+        Qolly.Safe("lista de melhorias", List.Refresh)
     end)
     -- A idade do scan no status envelhece com a página aberta.
     local sinceStatus = 0

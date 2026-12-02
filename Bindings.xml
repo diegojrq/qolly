@@ -1,4 +1,6 @@
 <Bindings>
     <Binding name="CLICK QollyHuntButton:LeftButton" header="QOLLY" category="ADDONS">
     </Binding>
+    <Binding name="CLICK QollyCurseRing:LeftButton" category="ADDONS">
+    </Binding>
 </Bindings>

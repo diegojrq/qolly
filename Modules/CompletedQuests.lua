@@ -318,7 +318,12 @@ local function StartPoint(id)
 end
 
 local function Waypoint(entry)
-    local map, x, y = StartPoint(entry.id)
+    local map, x, y
+    if entry.start then
+        map, x, y = entry.start.map, entry.start.x, entry.start.y
+    else
+        map, x, y = StartPoint(entry.id)
+    end
     if not (map and C_Map and C_Map.SetUserWaypoint and UiMapPoint) then
         return false
     end
@@ -405,6 +410,36 @@ local function Groups(only, query)
     return list
 end
 
+-- Pegar antes de ir ---------------------------------------------------------------------
+-- Missões que se pega fora da zona aberta no mapa e que mandam para ela (Qolly.ZoneLeads).
+local LEADS_KEY = "antes"
+local LEAD_REASON = {
+    entrega = "entrega lá",
+    objetivo = "objetivo lá",
+    zona = "missão da zona",
+}
+local LEAD_STATUS = {
+    entrega = "|cff88aaffentrega lá|r",
+    objetivo = "|cff88aaffobjetivo lá|r",
+    zona = "|cff88aaffda zona|r",
+}
+
+-- Zona aberta no mapa e a área dela no banco do Questie.
+local function LeadsZone()
+    local leads = Qolly.ZoneLeads
+    if db.leads == false or not (leads and leads.Available()) then
+        return nil
+    end
+    if not (WorldMapFrame and WorldMapFrame:IsShown() and WorldMapFrame.GetMapID) then
+        return nil
+    end
+    local map = WorldMapFrame:GetMapID()
+    local area = leads.AreaForMap(map)
+    if area then
+        return map, area
+    end
+end
+
 -- Texto ---------------------------------------------------------------------------------
 
 local function ShowRowTip(row)
@@ -418,6 +453,22 @@ local function ShowRowTip(row)
         GameTooltip:AddLine(("Nível %d"):format(entry.level), 0.8, 0.8, 0.8)
     end
     GameTooltip:AddLine("ID " .. entry.id, 0.6, 0.6, 0.6)
+    if entry.lead then
+        local start = entry.start
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(("Pegar com %s"):format(start.name), 1, 1, 1)
+        GameTooltip:AddLine(("%s  %.1f, %.1f"):format(start.zone, start.x * 100, start.y * 100), 0.8, 0.8, 0.8)
+        local why = LEAD_REASON[entry.reason] or entry.reason
+        GameTooltip:AddLine(("Leva para %s: %s"):format(panel.leadsName or "a zona", why), 0.6, 0.8, 1)
+        local level = UnitLevel("player") or 1
+        if entry.required > level then
+            GameTooltip:AddLine(("Libera no nível %d"):format(entry.required), 1, 0.4, 0.4)
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(Qolly.TAG .. "clique: marcar no mapa onde pegar", 0.4, 1, 0.4)
+        GameTooltip:Show()
+        return
+    end
     if entry.role == "antes" then
         GameTooltip:AddLine(entry.choice and ("Pré-requisito (basta uma de %d opções)"):format(entry.choice)
             or "Pré-requisito", 0.6, 0.8, 1)
@@ -490,6 +541,11 @@ local function Header(index)
     header:SetScript("OnClick", function(self)
         if self.key == CHAIN_KEY then
             db.chainClosed = not db.chainClosed
+            CQ.Refresh()
+            return
+        end
+        if self.key == LEADS_KEY then
+            db.leadsClosed = not db.leadsClosed
             CQ.Refresh()
             return
         end
@@ -583,6 +639,66 @@ function CQ.Refresh()
         y = y + 8
     end
 
+    -- Zona aberta no mapa: o que pegar fora dela antes de ir para lá.
+    local leadsMap, leadsArea = LeadsZone()
+    panel.leadsMap = leadsMap
+    panel.leadsName = leadsMap and MapName(leadsMap)
+    local showingLeads = false
+    if leadsMap and query == "" then
+        local leads = Qolly.ZoneLeads.Get(leadsArea, function()
+            Qolly.Safe("missões concluídas", CQ.Refresh)
+        end)
+        showingLeads = true
+        headerIndex = headerIndex + 1
+        local header = Header(headerIndex)
+        header.key = LEADS_KEY
+        header.background:SetColorTexture(0.3, 0.9, 0.4, 0.16)
+        header:SetPoint("TOPLEFT", 0, -y)
+        header:SetWidth(width)
+        header.text:SetText((db.leadsClosed and "+ " or "") .. "Pegar antes de ir: " .. (panel.leadsName or "?"))
+        header.info:SetText(not leads and "procurando..."
+            or (#leads == 0 and "nada fora da zona" or ("%d missão(ões)"):format(#leads)))
+        header:Show()
+        y = y + HEADER_HEIGHT + 2
+        if leads and not db.leadsClosed then
+            local level = UnitLevel("player") or 1
+            local lastZone
+            for _, entry in ipairs(leads) do
+                if entry.start.zone ~= lastZone then
+                    lastZone = entry.start.zone
+                    rowIndex = rowIndex + 1
+                    local label = Row(rowIndex)
+                    label.entry = nil
+                    label:SetPoint("TOPLEFT", 0, -y)
+                    label:SetWidth(width)
+                    label.level:SetText("")
+                    label.name:SetText("em " .. lastZone)
+                    label.name:SetTextColor(0.55, 0.85, 0.55)
+                    label.status:SetText("")
+                    label:Show()
+                    y = y + ROW_HEIGHT
+                end
+                rowIndex = rowIndex + 1
+                local row = Row(rowIndex)
+                row.entry = entry
+                row:SetPoint("TOPLEFT", 0, -y)
+                row:SetWidth(width)
+                row.level:SetText(entry.level or "")
+                row.name:SetText("  " .. entry.name)
+                if entry.required > level then
+                    row.name:SetTextColor(0.6, 0.6, 0.6)
+                    row.status:SetText(("|cffff6666nível %d|r"):format(entry.required))
+                else
+                    row.name:SetTextColor(1, 1, 1)
+                    row.status:SetText(LEAD_STATUS[entry.reason] or "")
+                end
+                row:Show()
+                y = y + ROW_HEIGHT
+            end
+        end
+        y = y + 8
+    end
+
     for index, group in ipairs(list) do
         local open = only or query ~= "" or opened[group.key]
         local header = Header(index + headerIndex)
@@ -626,7 +742,7 @@ function CQ.Refresh()
     panel.content:SetHeight(math.max(1, y))
     panel.empty:SetText(query ~= "" and "Nenhuma missão com esse nome."
         or (only and "Nenhuma missão desta zona concluída.") or "Nenhuma missão concluída.")
-    panel.empty:SetShown(not panel.selected and (#list == 0 or (only and #list[1].quests == 0)))
+    panel.empty:SetShown(not panel.selected and not showingLeads and (#list == 0 or (only and #list[1].quests == 0)))
     local data = Data()
     local source = QM() and "" or ("  (sem o QuestMaster: sem zonas" .. (Questie() and "; cadeia pelo Questie)" or ")"))
     panel.footer:SetText(("%d missões concluídas neste personagem.%s"):format(data.total, source))
@@ -730,7 +846,7 @@ local function CreatePanel()
             return
         end
         elapsed = 0
-        if MapZone() ~= panel.following or SelectedQuest() ~= panel.selected then
+        if MapZone() ~= panel.following or SelectedQuest() ~= panel.selected or LeadsZone() ~= panel.leadsMap then
             Qolly.Safe("missões concluídas", CQ.Refresh)
         end
     end)
@@ -738,6 +854,17 @@ end
 
 function CQ.IsEnabled()
     return db ~= nil and db.enabled ~= false
+end
+
+function CQ.Get(key)
+    return db ~= nil and db[key] ~= false
+end
+
+function CQ.Set(key, on)
+    if db then
+        db[key] = on and true or false
+        CQ.Refresh()
+    end
 end
 
 function CQ.SetOpen(open)
@@ -831,6 +958,9 @@ Qolly.RegisterModule("concluidas", {
         end
         if db.showMissing == nil then
             db.showMissing = false
+        end
+        if db.leads == nil then
+            db.leads = true
         end
     end,
     command = function()

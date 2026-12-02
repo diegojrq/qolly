@@ -1,5 +1,50 @@
 # Changelog
 
+## Próxima
+
+- **LootDex** (novo), por **Urubudo**: o bestiário offline do LootDex vem com o Qolly.
+  Busque uma criatura e veja os drops (com chance e filtros), as quests e onde ela fica;
+  o "Nearby" lista os bichos por perto. Abre com `/qolly lootdex` ou nas opções, e só
+  carrega quando você abre. A chance de drop aparece em verde quando foi medida no
+  Forever (ForeverDB.net e Drop Tables, com o número de kills no tooltip) e em cinza, com
+  "~", quando é a do Classic; drops que só o Forever registra também entram.
+
+- **Receitas da zona** (novo): aba no mapa com as receitas de profissão da zona aberta,
+  separadas por vendedor e por mob que dropa, com coordenadas (e nível do mob). Clique
+  marca no mapa; Shift+clique linka a receita. Cada receita mostra a perícia que pede;
+  o tooltip mostra preço, estoque limitado, reputação, Merchant's Favor, chance de drop
+  e se é receita nova do Forever. Filtros: só suas profissões e esconder as que você já
+  sabe. Drop mundial fica de fora. Os dados vêm com o Qolly, sem precisar de outro addon
+  ligado: receitas e vendedores do ForeverDB.net; drops, chance e onde os mobs nascem do
+  CMaNGOS classic-db (dado do Classic). Com o Questie ligado, entram também os mobs e vendedores das zonas novas do Forever
+  (Hyjal etc.), que o Classic não tem, e os nomes saem em português.
+
+- **Mirar com som**: o botão de mira (no rastreador do Questie e no aviso da Caçada) toca
+  um som quando o clique acha o bicho procurado.
+
+- **Melhorias na AH mais leves**: abrir a AH não recalcula mais as melhorias, o que deixava
+  o jogo lento. O cálculo roda no fim do Scan da AH ou no novo botão Recalcular; se o
+  equipamento ou o nível mudou, a página avisa.
+
+- **Círculo de maldições** (novo, bruxo): uma tecla só (Teclas > Qolly > "Maldição:
+  círculo", por exemplo Alt+1). Segurando, abre um círculo em volta do mouse com as
+  maldições que você conhece; aponte para uma e solte a tecla para lançar no alvo. A fatia
+  apontada cresce e o nome aparece no meio; soltar no X do meio cancela. Funciona em
+  combate. Agonia e Destruição (Ruínas no Forever) ficam de fora, porque não dividem o
+  espaço com as maldições; as que o Forever tem com outro ID (Elementos) vêm do grimório. Nas opções,
+  "Posicionar o círculo" deixa arrastar o círculo para um lugar fixo da tela (com
+  "Abrir no mouse" desligado, ele abre sempre ali, e a fatia segue a direção em que o
+  mouse anda depois de apertar).
+
+- **Pegar antes de ir** (novo, na aba Missões concluídas do mapa): abrindo o mapa numa
+  zona (Azshara, por exemplo), aparecem as missões que você pode pegar agora **fora** dela
+  e que mandam para lá: objetivo na zona, entrega na zona ou missão da zona. Ficam
+  agrupadas pela zona de quem dá ("em Orgrimmar", "em Feralas"...), com o nível e o
+  motivo; o mouse mostra o NPC e as coordenadas, e clicar marca no mapa onde pegar.
+  Só as que você já pode pegar (raça, classe, pré-requisito, reputação), sem as cinzas e
+  sem as que estão no diário; as que liberam em até 2 níveis aparecem em cinza. Usa o
+  banco do Questie; sem ele, a seção não aparece. Opção no painel.
+
 ## 0.25.0
 
 - **Caçada** (novo): missão de achar um bicho ("PROCURA-SE: Califa Escorpicada") ganha

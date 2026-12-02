@@ -243,6 +243,39 @@ local function TargetMacro(names)
 end
 Hunt.TargetMacro = TargetMacro
 
+-- Depois do clique de mirar: se o alvo agora é vivo e é um dos procurados, toca um som.
+-- A macro já rodou quando o PostClick chega. Um som por clique (o botão recebe o apertar
+-- e o soltar).
+local lastAimSound = 0
+local function AimSound(self)
+    local names = self.names
+    if not names or not Plain(UnitExists("target")) then
+        return
+    end
+    local name = Plain(UnitName("target"))
+    if not name then
+        return
+    end
+    local dead = Plain(UnitIsDead("target"))
+    local hit = false
+    for _, wanted in ipairs(names) do
+        local targets, corpse = Aim(wanted)
+        for _, target in ipairs(targets) do
+            -- Cadáver só conta nos que pedem cadáver (CORPSE_ALIASES).
+            hit = hit or (target == name and (corpse or not dead))
+        end
+    end
+    local now = GetTime()
+    if not hit or now - lastAimSound < 0.4 then
+        return
+    end
+    lastAimSound = now
+    local sound = SOUNDKIT.MAP_PING or SOUNDKIT.READY_CHECK or SOUNDKIT.RAID_WARNING
+    if sound then
+        PlaySound(sound, "Master")
+    end
+end
+
 local function SortedNames()
     local names = {}
     for name in pairs(current) do
@@ -279,6 +312,7 @@ local function Create()
     button:SetText("Mirar")
     button:RegisterForClicks("AnyUp", "AnyDown")
     button:SetAttribute("type", "macro")
+    button:SetScript("PostClick", AimSound)
     button:SetScript("OnEnter", ShowTip)
     button:SetScript("OnLeave", GameTooltip_Hide)
     notice:EnableMouse(true)
@@ -454,7 +488,7 @@ local function ShowLineTip(self)
             GameTooltip:AddLine(name, 1, 1, 1)
         end
     end
-    GameTooltip:AddLine("Clique: mira no mais perto com esse nome, se houver. Cadáver não conta.", 0.4, 0.8, 1, true)
+    GameTooltip:AddLine("Clique: mira no mais perto com esse nome, se houver, e toca um som quando acha. Cadáver não conta.", 0.4, 0.8, 1, true)
     GameTooltip:Show()
 end
 
@@ -471,6 +505,7 @@ local function LineButton(index)
         icon:SetTexture(ICON)
         icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         button:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square", "ADD")
+        button:SetScript("PostClick", AimSound)
         button:SetScript("OnEnter", ShowLineTip)
         button:SetScript("OnLeave", GameTooltip_Hide)
         lineButtons[index] = button

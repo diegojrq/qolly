@@ -391,24 +391,6 @@ function Gear.Evaluate()
     Step()
 end
 
--- Trocou equipamento ou subiu de nível com a lista aberta: o que é melhoria mudou.
-local pendingRefresh = false
-local events = CreateFrame("Frame")
-events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-events:RegisterEvent("PLAYER_LEVEL_UP")
-events:SetScript("OnEvent", function()
-    if pendingRefresh or not Gear.List.IsShown() or Gear.state == "working" then
-        return
-    end
-    pendingRefresh = true
-    C_Timer.After(0.5, function()
-        pendingRefresh = false
-        if Gear.NeedsEvaluate() then
-            Qolly.Safe("melhorias", Gear.Evaluate)
-        end
-    end)
-end)
-
 Qolly.RegisterModule("gear", {
     help = "list (melhorias na aba Qolly da AH, precisa do GearQuest Forever ou do QuestMaster) | gs (diagnóstico do Gear Score)",
     command = function(input)
