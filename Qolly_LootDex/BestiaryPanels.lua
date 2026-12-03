@@ -6,7 +6,13 @@ local symbols={STARTS="!",ENDS="?",OBJECTIVE="+",QUEST_ITEM_SOURCE="*",OTHER="~"
 local roles={STARTS="Inicia",ENDS="Entrega",OBJECTIVE="Objetivo",QUEST_ITEM_SOURCE="Fonte possível de item",OTHER="Relacionada"}
 -- Qolly: chance medida no Forever (verde) ou, sem ela, a do Classic quando é uma rolagem
 -- direta (cinza, com "~": aproximada, pode diferir no Forever).
+-- Seus saques valem mais que a medição do Forever quando têm mais amostras (azul).
+local function MineBetter(edge)
+    if (edge.mineCount or 0)<=0 or (edge.mineLoots or 0)<=0 then return false end
+    return type(edge.foreverRate)~="number" or edge.mineLoots>(edge.foreverSamples or 0)
+end
 local function ForeverPercent(edge)
+    if MineBetter(edge) then return "|cff66ccff"..string.format("%.3g%%",edge.mineCount/edge.mineLoots*100).."|r" end
     if type(edge.foreverRate)=="number" then return "|cff4cff4c"..string.format("%.3g%%",edge.foreverRate).."|r" end
 end
 local function ClassicPercent(edge)
@@ -21,10 +27,17 @@ end
 local SAMPLE_KIND={b="kills",c="corpos abertos"}
 local SOURCE_NAME={b="ForeverDB.net (chefes)",c="Drop Tables contributors, via ForeverDB.net",i="ForeverDB.net (drop principal do item)"}
 function LD.ForeverRateText(edge)
-    if type(edge.foreverRate)~="number" then return nil end
-    local text="Chance no Forever: "..string.format("%.3g%%",edge.foreverRate)
-    if (edge.foreverSamples or 0)>0 then text=text.." em "..edge.foreverSamples.." "..(SAMPLE_KIND[edge.foreverSource] or "amostras") end
-    return text.."\nFonte: "..(SOURCE_NAME[edge.foreverSource] or "ForeverDB.net")
+    local lines={}
+    if (edge.mineLoots or 0)>0 then
+        lines[#lines+1]="Seus saques: "..string.format("%.3g%%",(edge.mineCount or 0)/edge.mineLoots*100)
+            .." ("..(edge.mineCount or 0).." em "..edge.mineLoots.." corpos abertos)"
+    end
+    if type(edge.foreverRate)=="number" then
+        local text="Chance no Forever: "..string.format("%.3g%%",edge.foreverRate)
+        if (edge.foreverSamples or 0)>0 then text=text.." em "..edge.foreverSamples.." "..(SAMPLE_KIND[edge.foreverSource] or "amostras") end
+        lines[#lines+1]=text.."\nFonte: "..(SOURCE_NAME[edge.foreverSource] or "ForeverDB.net")
+    end
+    return #lines>0 and table.concat(lines,"\n") or nil
 end
 function LD.DropPercent(edge)
     local forever=ForeverPercent(edge)
@@ -45,6 +58,7 @@ local function value(v)
 end
 local function source(data,id)
     if id=="foreverdb" then return "Visto no Forever (ForeverDB.net) • não está na referência Classic" end
+    if id=="mine" then return "Visto nos seus saques • não está na referência Classic" end
     local s=(data.LocalSources or {})[id]
     return s and (s.name.." • "..s.build) or "Referência Classic • não confirmada no Forever"
 end

@@ -7,7 +7,9 @@
   o "Nearby" lista os bichos por perto. Abre com `/qolly lootdex` ou nas opções, e só
   carrega quando você abre. A chance de drop aparece em verde quando foi medida no
   Forever (ForeverDB.net e Drop Tables, com o número de kills no tooltip) e em cinza, com
-  "~", quando é a do Classic; drops que só o Forever registra também entram.
+  "~", quando é a do Classic; drops que só o Forever registra também entram. E o Qolly
+  anota o que cai de cada mob que você saqueia (mesmo com o LootDex fechado): em azul, a
+  chance que você viu, inclusive dos mobs novos do Forever, que nenhuma base tem.
 
 - **Receitas da zona** (novo): aba no mapa com as receitas de profissão da zona aberta,
   separadas por vendedor e por mob que dropa, com coordenadas (e nível do mob). Clique

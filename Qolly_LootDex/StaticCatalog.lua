@@ -65,27 +65,43 @@ function Catalog.new(data)
                 if tid then expand(method, tid, {}, {}) end
             end
         end
-        -- Qolly: chances medidas no Forever (ForeverDB.net, Data/ForeverRates.lua) por cima das
-        -- do Classic; item que só o Forever registra entra como drop novo.
+        -- Qolly: chances medidas no Forever (ForeverDB.net, Data/ForeverRates.lua) e nos seus
+        -- saques (anotados pelo Qolly) por cima das do Classic; item que só o Forever ou você
+        -- viu entra como drop novo.
         local forever = LD.ForeverRates and LD.ForeverRates[id]
-        if forever then
+        local mine = type(QollyLootDex_Observed) == "function" and QollyLootDex_Observed(id) or nil
+        if mine and not ((mine.loots or 0) > 0 and type(mine.items) == "table") then mine = nil end
+        if forever or mine then
             local present = {}
-            for _, edge in ipairs(result) do
-                local rate = edge.method == "creature" and forever[edge.itemId]
+            local function annotate(edge)
+                local rate = forever and forever[edge.itemId]
                 if rate then
                     edge.foreverRate, edge.foreverSamples, edge.foreverSource = rate[1], rate[2], rate[3]
+                end
+                if mine then
+                    edge.mineCount, edge.mineLoots = mine.items[edge.itemId] or 0, mine.loots
+                end
+            end
+            for _, edge in ipairs(result) do
+                if edge.method == "creature" then
+                    annotate(edge)
                     present[edge.itemId] = true
                 end
             end
-            for item, rate in pairs(forever) do
-                if not present[item] then
-                    result[#result + 1] = { itemId=item, method="creature", path={}, sourceId="foreverdb",
-                        foreverRate=rate[1], foreverSamples=rate[2], foreverSource=rate[3] }
-                end
+            local function add(item, sourceId)
+                if present[item] then return end
+                present[item] = true
+                local edge = { itemId=item, method="creature", path={}, sourceId=sourceId }
+                annotate(edge)
+                result[#result + 1] = edge
             end
+            for item in pairs(forever or {}) do add(item, "foreverdb") end
+            for item in pairs(mine and mine.items or {}) do add(item, "mine") end
         end
         lastId, lastLoot = id, result
         return result
     end
+    -- Qolly: um saque novo foi anotado; a próxima leitura refaz a lista.
+    function self.invalidate() lastId, lastLoot = nil, nil end
     return self
 end

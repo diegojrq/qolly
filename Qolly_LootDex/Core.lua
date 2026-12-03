@@ -72,6 +72,13 @@ end
 -- Qolly: o Qolly abre por aqui (/qolly lootdex). Os comandos do LootDex só entram se o
 -- LootDex original não estiver instalado junto, para um não tomar o do outro.
 QollyLootDex_Command = command
+-- Qolly: o Qolly anotou um saque novo; a lista de drops aberta se refaz.
+function QollyLootDex_Changed()
+    local catalog = controller.bestiary and controller.bestiary.catalog
+    if catalog and catalog.invalidate then catalog.invalidate() end
+    local bestiary = controller.bestiary
+    if ready and bestiary and bestiary.frame:IsShown() and bestiary.rebuild then bestiary.rebuild() end
+end
 if not SlashCmdList.LOOTDEX then
     SLASH_QOLLYLOOTDEX1 = "/ld"
     SLASH_QOLLYLOOTDEX2 = "/lootdex"

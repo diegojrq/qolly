@@ -52,8 +52,100 @@ function LootDex.Open(argument)
     _G.QollyLootDex_Command(argument ~= "" and argument or "glossario")
 end
 
+-- Seus saques ---------------------------------------------------------------------------
+-- Nenhuma base tem os drops dos bichos novos do Forever. Então o Qolly anota, sempre (mesmo
+-- com o LootDex fechado), o que cai de cada bicho que você saqueia: quantos corpos abriu e
+-- em quantos veio cada item. O LootDex mostra a chance que você viu. Corpo vazio não abre,
+-- então a chance sai um pouco acima da real; e reabrir o mesmo corpo (esfolar, coletar)
+-- não conta de novo.
+
+local db
+local counted = {}  -- [guid] = true: corpos já contados nesta sessão
+
+local function Plain(value)
+    if value == nil or (Qolly.IsSecret and Qolly.IsSecret(value)) then
+        return nil
+    end
+    return value
+end
+
+local function NpcFromGuid(guid)
+    guid = Plain(guid)
+    if type(guid) ~= "string" then
+        return nil
+    end
+    local kind, _, _, _, _, id = strsplit("-", guid)
+    if kind ~= "Creature" then
+        return nil
+    end
+    return tonumber(id)
+end
+
+local function Record()
+    if not (db and GetLootSourceInfo and GetNumLootItems) then
+        return
+    end
+    if IsFishingLoot and IsFishingLoot() then
+        return
+    end
+    local corpses = {}  -- [guid] = { npc, items = {[item] = true} }
+    for slot = 1, GetNumLootItems() do
+        local link = Plain(GetLootSlotLink(slot))
+        local item = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+        local sources = { GetLootSourceInfo(slot) }
+        for at = 1, #sources, 2 do
+            local guid = Plain(sources[at])
+            local npc = NpcFromGuid(guid)
+            if npc then
+                local corpse = corpses[guid]
+                if not corpse then
+                    corpse = { npc = npc, items = {} }
+                    corpses[guid] = corpse
+                end
+                if item then
+                    corpse.items[item] = true
+                end
+            end
+        end
+    end
+    local changed = false
+    for guid, corpse in pairs(corpses) do
+        if not counted[guid] then
+            counted[guid] = true
+            local row = db.observed[corpse.npc]
+            if not row then
+                row = { loots = 0, items = {} }
+                db.observed[corpse.npc] = row
+            end
+            row.loots = row.loots + 1
+            for item in pairs(corpse.items) do
+                row.items[item] = (row.items[item] or 0) + 1
+            end
+            changed = true
+        end
+    end
+    if changed and type(_G.QollyLootDex_Changed) == "function" then
+        Qolly.Safe("lootdex", _G.QollyLootDex_Changed)
+    end
+end
+
+-- Para o Qolly_LootDex: { loots = corpos abertos, items = {[item] = corpos com ele} } ou nil.
+function QollyLootDex_Observed(npc)
+    return db and db.observed and db.observed[npc] or nil
+end
+
+local events = CreateFrame("Frame")
+pcall(events.RegisterEvent, events, "LOOT_OPENED")
+events:SetScript("OnEvent", function()
+    Qolly.Safe("lootdex: saque", Record)
+end)
+
 Qolly.RegisterModule("lootdex", {
     help = "[nearby] - bestiário do LootDex, por Urubudo: criaturas, drops, quests e onde ficam",
+    init = function(saved)
+        db = saved
+        db.observed = db.observed or {}
+    end,
     command = function(argument)
         LootDex.Open(argument)
     end,
