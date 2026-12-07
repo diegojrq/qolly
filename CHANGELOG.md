@@ -1,6 +1,6 @@
 # Changelog
 
-## Próxima
+## 0.26.0
 
 - **Melhorias na AH:** o cálculo não roda mais sozinho depois do scan. Aparece uma pergunta
   ("Calcular" / "Agora não"); dá para fazer depois no botão Recalcular, na aba Melhorias.
