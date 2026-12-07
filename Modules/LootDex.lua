@@ -49,6 +49,10 @@ function LootDex.Open(argument)
         return
     end
     argument = argument and strtrim(argument) or ""
+    -- O painel do Qolly fica por cima (DIALOG); fecha para o bestiário aparecer inteiro.
+    if _G.QollyOptions and _G.QollyOptions:IsShown() then
+        _G.QollyOptions:Hide()
+    end
     _G.QollyLootDex_Command(argument ~= "" and argument or "glossario")
 end
 

@@ -58,10 +58,27 @@ local function Fill(map)
     end
 end
 
+-- Criar pino chama SetPassThroughButtons, que o jogo bloqueia em combate vindo de addon
+-- ("Ação bloqueada"). Em combate os pinos só saem; voltam ao sair do combate.
+local pending = false
+
 function Provider:RefreshAllData()
     self:RemoveAllData()
+    if InCombatLockdown() then
+        pending = true
+        return
+    end
+    pending = false
     Qolly.Safe("coleta no mapa", Fill, self:GetMap())
 end
+
+local afterCombat = CreateFrame("Frame")
+afterCombat:RegisterEvent("PLAYER_REGEN_ENABLED")
+afterCombat:SetScript("OnEvent", function()
+    if pending and Provider:GetMap() then
+        Provider:RefreshAllData()
+    end
+end)
 
 function Gather.RefreshWorldMap()
     if Provider:GetMap() then

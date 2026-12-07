@@ -48,7 +48,7 @@ function UI.select(parent,options,width,x,y,apply,index)
     b.index=index or 1
     popup=CreateFrame("Frame",nil,b); popup:SetPoint("TOPLEFT",b,"BOTTOMLEFT",0,-2)
     popup:SetSize(width,math.min(8,#options)*26+4); popup:SetFrameStrata("TOOLTIP")
-    UI.panel(popup,0,0,width,math.min(8,#options)*26+4,"panel")
+    UI.panel(popup,0,0,width,math.min(8,#options)*26+4,"popup")
     b.popup=popup; b.options=options
     local offset=0; local rows={}; b.optionRows=rows
     local function render()
@@ -70,37 +70,62 @@ function UI.select(parent,options,width,x,y,apply,index)
     return b
 end
 
-function UI.window(title, width, height, prefs)
-    local frame = CreateFrame("Frame", nil, UIParent)
+-- Qolly: a moldura do Qolly (retrato com o ícone, título, fechar e caixas internas) no
+-- lugar da janela lisa do LootDex. O conteúdo fica num quadro interno, descido abaixo do
+-- retrato; Show/Hide/IsShown/SetPoint dele mandam na moldura.
+UI.ICON="Interface/Icons/INV_Misc_Book_09"
+UI.TOP=20
+function UI.window(title, width, height, prefs, name, insets)
+    local ok, outer = pcall(CreateFrame, "Frame", name, UIParent, "PortraitFrameTemplate")
+    if not ok then outer = CreateFrame("Frame", name, UIParent) end
+    outer:SetSize(width, height + UI.TOP)
+    outer:SetPoint("CENTER", UIParent, "CENTER", prefs.x, prefs.y)
+    outer:SetFrameStrata("HIGH")
+    outer:SetClampedToScreen(true)
+    outer:SetMovable(true)
+    outer:EnableMouse(true)
+    outer:RegisterForDrag("LeftButton")
+    if name then tinsert(UISpecialFrames, name) end
+    if outer.SetTitle then outer:SetTitle(title) end
+    if outer.SetPortraitToAsset then pcall(outer.SetPortraitToAsset, outer, UI.ICON) end
+    if not outer.CloseButton then
+        local background = outer:CreateTexture(nil, "BACKGROUND")
+        background:SetAllPoints(); background:SetColorTexture(0.05, 0.05, 0.05, 0.92)
+        local close = CreateFrame("Button", nil, outer, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", outer, "TOPRIGHT", 0, 0)
+        local caption = outer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        caption:SetPoint("TOP", outer, "TOP", 0, -6); caption:SetText(title)
+    end
+    for _, box in ipairs(insets or {}) do
+        local okInset, inset = pcall(CreateFrame, "Frame", nil, outer, "InsetFrameTemplate")
+        if not okInset then
+            inset = CreateFrame("Frame", nil, outer)
+            local fill = inset:CreateTexture(nil, "BACKGROUND"); fill:SetAllPoints(); fill:SetColorTexture(0, 0, 0, 0.35)
+        end
+        inset:SetPoint("TOPLEFT", outer, "TOPLEFT", box[1], box[2] - UI.TOP)
+        inset:SetSize(box[3], box[4])
+    end
+    local frame = CreateFrame("Frame", nil, outer)
+    frame:SetPoint("TOPLEFT", outer, "TOPLEFT", 0, -UI.TOP)
     frame:SetSize(width, height)
-    frame:SetPoint("CENTER", UIParent, "CENTER", prefs.x, prefs.y)
-    frame:SetFrameStrata("DIALOG")
-    frame:SetClampedToScreen(true)
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    local background = frame:CreateTexture(nil, "BACKGROUND")
-    background:SetAllPoints(frame)
-    T.paint(background,"window")
-    local titleText=UI.text(frame,T.fonts.title,14,-9,width-64)
-    titleText:SetHeight(26); titleText:SetText(T.ink(title,"primary"))
-    UI.panel(frame,14,-39,width-28,1,"divider")
-    local drag = CreateFrame("Frame", nil, frame)
-    drag:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-    drag:SetSize(width - 48, 38)
-    drag:EnableMouse(true)
-    drag:RegisterForDrag("LeftButton")
-    drag:SetScript("OnDragStart", function() frame:StartMoving() end)
+    frame:SetFrameLevel(outer:GetFrameLevel() + 5)
+    frame.outer = outer
+    function frame:Show() outer:Show() end
+    function frame:Hide() outer:Hide() end
+    function frame:IsShown() return outer:IsShown() end
+    function frame:ClearAllPoints() outer:ClearAllPoints() end
+    function frame:SetPoint(...) outer:SetPoint(...) end
     local function stop()
-        frame:StopMovingOrSizing()
-        local x, y = frame:GetCenter()
+        outer:StopMovingOrSizing()
+        local x, y = outer:GetCenter()
         local px, py = UIParent:GetCenter()
         if x and y and px and py then prefs.x, prefs.y = x - px, y - py end
     end
-    drag:SetScript("OnDragStop", stop)
-    UI.button(frame, "X", 28, 24, width - 38, -8, function() frame:Hide() end)
-    frame:SetScript("OnShow", function() prefs.shown = true end)
-    frame:SetScript("OnHide", function() stop(); prefs.shown = false end)
-    if not prefs.shown then frame:Hide() end
+    outer:SetScript("OnDragStart", function() outer:StartMoving() end)
+    outer:SetScript("OnDragStop", stop)
+    outer:SetScript("OnShow", function() prefs.shown = true end)
+    outer:SetScript("OnHide", function() stop(); prefs.shown = false; if UI.openPopup then UI.openPopup:Hide() end end)
+    if not prefs.shown then outer:Hide() end
     return frame
 end
 

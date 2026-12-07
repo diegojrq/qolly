@@ -22,10 +22,9 @@ function LD.CreateBestiary(prefs, selectRow)
     local catalog = LD.WithLocalData(LD.StaticCatalog.new(LD.Data), LD.LocalData)
     local repo = LD.CreatureRepository.new(catalog)
     local view = { catalog=catalog, repository=repo, tab=prefs.tab or "overview", page=1, mode="catalog", query="", lines={} }
-    view.frame = LD.UI.window("LootDex 0.4.0 — Bestiário · por Urubudo", L.width, L.height, prefs)
-    LD.UI.panel(view.frame,12,-48,284,552,"panel")
-    LD.UI.panel(view.frame,304,-48,1,548,"divider")
-    LD.UI.text(view.frame,T.fonts.small,22,-57,254):SetText(T.ink("CATÁLOGO DE CRIATURAS","secondary"))
+    view.frame = LD.UI.window("LootDex — Bestiário · por Urubudo", L.width, L.height, prefs, "QollyLootDexBestiary",
+        {{10,-44,290,566},{304,-44,L.width-314,566}})
+    LD.UI.text(view.frame,T.fonts.small,22,-57,254):SetText(T.ink("CATÁLOGO DE CRIATURAS","accent"))
     view.context=LD.UI.text(view.frame,T.fonts.small,316,-589,616)
     view.context:SetText(T.ink("LootDex por Urubudo · no Qolly · Chance: |cff4cff4cForever|r · |cff66ccffseus saques|r · |cffa0a0a0~Classic|r","secondary"))
     view.search = CreateFrame("EditBox", nil, view.frame, "InputBoxTemplate")

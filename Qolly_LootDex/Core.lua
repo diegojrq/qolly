@@ -7,7 +7,7 @@ local eventFrame = CreateFrame("Frame")
 local ready = false
 
 local function message(text)
-    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff91d5ffLootDex:|r " .. text) end
+    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffffd100LootDex:|r " .. text) end
 end
 local function refresh()
     if not ready then return end

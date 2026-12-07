@@ -211,37 +211,115 @@ local function LivePlates(wanted)
 end
 
 -- Macro de mirar que prefere bicho vivo. /targetexact pega o mais perto com o nome,
--- vivo ou morto (e o mais perto costuma ser o cadáver que você acabou de matar): ele
--- vem primeiro, voltando ao alvo anterior se pegou um morto; depois as placas de nome
--- vivas com o nome passam por cima. Os nomes de CORPSE_ALIASES aceitam cadáver quando
--- não há nenhum vivo com placa.
+-- vivo ou morto (e o mais perto costuma ser o cadáver que você acabou de matar).
+-- Com vários nomes, cada /targetexact só roda enquanto não há alvo ([noexists]): o
+-- primeiro nome com um bicho vivo perto fica, em vez de o último nome passar por cima;
+-- cadáver é largado logo em seguida. Se nenhum serviu (o mais perto de cada nome era
+-- cadáver), as placas de nome vivas com os nomes entram. Os nomes de CORPSE_ALIASES
+-- aceitam cadáver.
 -- Placas mudam: a macro é refeita a cada segundo fora de combate.
-local function TargetMacro(names)
-    local lines, corpses, wanted = {}, false, {}
+-- start: por qual nome começar (a rotação: cada clique começa num nome diferente).
+local MACRO_LIMIT = 1000
+local function Rotated(list, start)
+    local out, count = {}, #list
+    for at = 0, count - 1 do
+        out[#out + 1] = list[(start - 1 + at) % count + 1]
+    end
+    return out
+end
+
+local function TargetMacro(names, start)
+    names = Rotated(names, start or 1)
+    local lines, wanted, corpseLines = { "/cleartarget" }, {}, {}
+    local size = #lines[1]
+    local function Add(line, into)
+        if size + #line + 1 > MACRO_LIMIT then
+            return false
+        end
+        size = size + #line + 1
+        into = into or lines
+        into[#into + 1] = line
+        return true
+    end
+    local skull = ("/tm [@target,exists,nodead,harm] %d"):format(SKULL)
+    local stop = "/stopmacro [exists]"
+    size = size + 2 * (#skull + 1) + #stop + 1  -- reservado para o fim
     for _, name in ipairs(names) do
         local targets, corpse = Aim(name)
-        corpses = corpses or corpse
         for _, target in ipairs(targets) do
-            wanted[target] = true
-            lines[#lines + 1] = "/targetexact " .. target
-            if not corpse then
-                lines[#lines + 1] = "/targetlasttarget [dead]"
+            if corpse then
+                -- Cadáver serve: tenta por último, só se nada vivo apareceu.
+                Add("/targetexact [noexists] " .. target, corpseLines)
+            else
+                wanted[target] = true
+                if Add("/targetexact [noexists] " .. target) then
+                    Add("/cleartarget [dead]")
+                end
             end
         end
     end
-    for _, token in ipairs(LivePlates(wanted)) do
-        lines[#lines + 1] = ("/target [@%s,exists,nodead] %s"):format(token, token)
+    lines[#lines + 1] = skull
+    lines[#lines + 1] = stop
+    local plates = LivePlates(wanted)
+    for _, token in ipairs(Rotated(plates, start or 1)) do
+        if not Add(("/target [@%s,exists,nodead] %s"):format(token, token)) then
+            break
+        end
     end
-    if not corpses then
-        table.insert(lines, 1, "/cleartarget [dead]")
-        lines[#lines + 1] = "/cleartarget [dead]"
+    for _, line in ipairs(corpseLines) do
+        lines[#lines + 1] = line
     end
-    -- Caveira no alvo vivo e inimigo. Só pela macro: SetRaidTarget direto do addon é
-    -- bloqueado pelo jogo ("ação disponível só para a interface da Blizzard").
-    lines[#lines + 1] = ("/tm [@target,exists,nodead,harm] %d"):format(SKULL)
+    lines[#lines + 1] = skull
     return table.concat(lines, "\n")
 end
 Hunt.TargetMacro = TargetMacro
+
+-- Rotação: o botão guarda uma macro por nome de partida (qmacro1..N). A cada clique
+-- (no soltar, que sempre vem), um trecho protegido passa para a próxima, então clicar de
+-- novo começa pelo nome seguinte e acha outro bicho. Roda em combate também: o trecho
+-- protegido pode trocar atributos do próprio botão; só montar as macros espera o combate.
+local aimHeader
+local ROTATE = [[
+    if not down then
+        local count = self:GetAttribute("qcount") or 1
+        if count > 1 then
+            local index = (self:GetAttribute("qindex") or 1) % count + 1
+            self:SetAttribute("qindex", index)
+            self:SetAttribute("macrotext", self:GetAttribute("qmacro" .. index))
+        end
+    end
+]]
+
+local function WrapAim(button)
+    if not aimHeader then
+        local ok, frame = pcall(CreateFrame, "Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+        aimHeader = ok and frame or false
+    end
+    if aimHeader and SecureHandlerWrapScript then
+        pcall(SecureHandlerWrapScript, button, "OnClick", aimHeader, ROTATE)
+    end
+end
+
+-- Fora de combate. Nomes novos voltam a rotação para o primeiro.
+local function SetAim(button, names)
+    local key = table.concat(names, "\n")
+    if button.namesKey ~= key then
+        button.namesKey = key
+        button:SetAttribute("qindex", 1)
+    end
+    button.names = names
+    local count = math.max(1, #names)
+    local index = button:GetAttribute("qindex") or 1
+    if index > count then
+        index = 1
+        button:SetAttribute("qindex", 1)
+    end
+    button:SetAttribute("qcount", count)
+    for at = 1, count do
+        button:SetAttribute("qmacro" .. at, TargetMacro(names, at))
+    end
+    button:SetAttribute("macrotext", button:GetAttribute("qmacro" .. index))
+end
 
 -- Depois do clique de mirar: se o alvo agora é vivo e é um dos procurados, toca um som.
 -- A macro já rodou quando o PostClick chega. Um som por clique (o botão recebe o apertar
@@ -312,6 +390,7 @@ local function Create()
     button:SetText("Mirar")
     button:RegisterForClicks("AnyUp", "AnyDown")
     button:SetAttribute("type", "macro")
+    WrapAim(button)
     button:SetScript("PostClick", AimSound)
     button:SetScript("OnEnter", ShowTip)
     button:SetScript("OnLeave", GameTooltip_Hide)
@@ -335,8 +414,7 @@ local function Apply()
         notice:Hide()
         return
     end
-    button.names = names
-    button:SetAttribute("macrotext", TargetMacro(names))
+    SetAim(button, names)
     local label = names[1] .. (#names > 1 and (" +" .. (#names - 1)) or "")
     notice.text:SetText(label)
     local textWidth = notice.text:GetStringWidth()
@@ -488,7 +566,7 @@ local function ShowLineTip(self)
             GameTooltip:AddLine(name, 1, 1, 1)
         end
     end
-    GameTooltip:AddLine("Clique: mira no mais perto com esse nome, se houver, e toca um som quando acha. Cadáver não conta.", 0.4, 0.8, 1, true)
+    GameTooltip:AddLine("Clique: mira no mais perto com esse nome, se houver, e toca um som quando acha. Cadáver não conta. Com vários nomes, clique de novo para ir ao próximo.", 0.4, 0.8, 1, true)
     GameTooltip:Show()
 end
 
@@ -500,6 +578,7 @@ local function LineButton(index)
         button:SetFrameStrata("HIGH")
         button:RegisterForClicks("AnyUp", "AnyDown")
         button:SetAttribute("type", "macro")
+        WrapAim(button)
         local icon = button:CreateTexture(nil, "ARTWORK")
         icon:SetAllPoints()
         icon:SetTexture(ICON)
@@ -561,8 +640,7 @@ local function UpdateQuestieButtons()
                 if #names > 0 then
                     used = used + 1
                     local button = LineButton(used)
-                    button.names = names
-                    button:SetAttribute("macrotext", TargetMacro(names))
+                    SetAim(button, names)
                     -- Botão protegido não pode se prender a frame de outro addon: vai
                     -- por coordenada de tela, relida a cada segundo.
                     local x, y = LineSpot(line.label or line)
@@ -587,7 +665,7 @@ C_Timer.NewTicker(QUESTIE_TICK, function()
         Qolly.Safe("caçada (Questie)", UpdateQuestieButtons)
         -- As placas vivas mudam: refaz a macro do botão Mirar também.
         if button and notice and notice:IsShown() and button.names and not InCombatLockdown() then
-            button:SetAttribute("macrotext", TargetMacro(button.names))
+            SetAim(button, button.names)
         end
     end
 end)

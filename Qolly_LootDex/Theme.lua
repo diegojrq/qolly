@@ -1,10 +1,11 @@
 local _, LD = ...
--- Original LootDex design tokens. No external media or runtime dependencies.
+-- Design tokens. Qolly: cores do Qolly (dourado do jogo sobre a moldura escura) no lugar
+-- do azul-petróleo original do LootDex.
 local T={
-    colors={window={.035,.044,.055,1},panel={.055,.068,.082,1},row={.068,.082,.098,1},
-        alternate={.078,.094,.111,1},hover={.105,.16,.19,1},selected={.075,.20,.24,1},
-        divider={.13,.17,.20,1},accent={.24,.77,.80,1}},
-    text={primary="e1e8ed",secondary="92a4b1",accent="64d2d5",muted="70838f"},
+    colors={window={.05,.05,.05,.92},panel={0,0,0,.25},row={1,1,1,.04},
+        alternate={1,1,1,.07},hover={1,.82,0,.16},selected={1,.82,0,.28},
+        divider={1,.82,0,.25},accent={1,.82,0,1},popup={.07,.07,.07,.98}},
+    text={primary="ffffff",secondary="c8c8c8",accent="ffd100",muted="8c8c8c"},
     fonts={title="GameFontNormalLarge",body="GameFontHighlight",small="GameFontHighlightSmall"},
     quality={[0]="9d9d9d",[1]="e1e8ed",[2]="1eff00",[3]="559dff",[4]="be79ff",[5]="ff9b38",[6]="e6cc80"},
     layout={width=960,height=620,left=16,sidebar=272,content=316,contentWidth=602,

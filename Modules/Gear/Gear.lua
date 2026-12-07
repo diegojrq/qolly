@@ -159,10 +159,50 @@ function GearQuestGear.Percent(result)
     return math.floor((result.new - result.old) / result.old * 100 + 0.5)
 end
 
+-- Armas que cada classe pode aprender (subclasse de arma do jogo): o resto não aparece
+-- nas melhorias nem no tooltip, mesmo que o GearQuest pontue os atributos. 14 (diversos)
+-- e 20 (vara de pescar) valem para todos.
+-- 0 machado 1M, 1 machado 2M, 2 arco, 3 arma de fogo, 4 maça 1M, 5 maça 2M, 6 arma de
+-- haste, 7 espada 1M, 8 espada 2M, 10 cajado, 13 punho, 15 adaga, 16 arremesso,
+-- 18 besta, 19 varinha.
+local function Set(...)
+    local set = { [14] = true, [20] = true }
+    for _, id in ipairs({ ... }) do
+        set[id] = true
+    end
+    return set
+end
+local CLASS_WEAPONS = {
+    WARRIOR = Set(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18),
+    PALADIN = Set(0, 1, 4, 5, 6, 7, 8),
+    HUNTER = Set(0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18),
+    ROGUE = Set(2, 3, 4, 7, 13, 15, 16, 18),
+    PRIEST = Set(4, 10, 15, 19),
+    SHAMAN = Set(0, 1, 4, 5, 10, 13, 15),
+    MAGE = Set(7, 10, 15, 19),
+    WARLOCK = Set(7, 10, 15, 19),
+    DRUID = Set(4, 5, 10, 13, 15),
+}
+local WEAPON_CLASS = (Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
+
+local function ClassUsesWeapon(link)
+    local _, _, _, _, _, classID, subClassID = GetItemInfoInstant(link)
+    if classID ~= WEAPON_CLASS then
+        return true
+    end
+    local _, classFile = UnitClass("player")
+    local allowed = CLASS_WEAPONS[classFile]
+    return not allowed or allowed[subClassID] == true
+end
+Gear.ClassUsesWeapon = ClassUsesWeapon
+
 -- "yes", "level" (só no nível dado) ou nil quando a classe não usa.
 function GearQuestGear:Wearable(info, _, _, link)
     local gq = GQ()
     if not gq or not info then
+        return nil
+    end
+    if link and not ClassUsesWeapon(link) then
         return nil
     end
     local itemID = info.itemID or GearQuestGear.ItemId(link)
@@ -279,16 +319,38 @@ AH.AddListener({
         Gear.db.candidates = candidates
         Gear.db.scanTime = time()
         candidates, equippable = nil, nil
-        Gear.Evaluate()
-        Gear.List.Show()
+        -- O cálculo pesa: pergunta antes. Sem ele, a lista antiga fica com o aviso
+        -- "Recalcular" (o scan mudou).
+        Gear.List.Refresh()
+        if next(Gear.db.candidates) then
+            StaticPopup_Show("QOLLY_GEAR_EVALUATE")
+        end
     end,
 })
+
+StaticPopupDialogs["QOLLY_GEAR_EVALUATE"] = {
+    text = "Qolly: scan da AH concluído.\n\nCalcular agora as melhorias de equipamento à venda?\n"
+        .. "|cff999999O jogo pode engasgar uns segundos. Dá para fazer depois no botão Recalcular, na aba Melhorias.|r",
+    button1 = "Calcular",
+    button2 = "Agora não",
+    OnAccept = function()
+        if Gear.state ~= "working" and Gear.db.candidates then
+            Qolly.Safe("melhorias", Gear.Evaluate)
+            Gear.List.Show()
+        end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
 
 -- O que decide o resultado: scan, nível, papel do QuestMaster e o que está equipado.
 -- Igual ao do último cálculo, a lista pronta continua valendo.
 local function Signature()
     local qm = Gear.QuestMaster()
-    local parts = { Gear.db.scanTime or 0, UnitLevel("player"), qm and qm:Role() or "" }
+    -- "armas2": muda quando a regra de quem usa o quê muda, para refazer listas antigas.
+    local parts = { "armas2", Gear.db.scanTime or 0, UnitLevel("player"), qm and qm:Role() or "" }
     for slot in pairs(Gear.Score.SLOTS) do
         parts[#parts + 1] = slot .. "=" .. (GetInventoryItemLink("player", slot) or "")
     end
@@ -342,7 +404,7 @@ function Gear.Evaluate()
             local info = qm.ItemInfo(link)
             if info and (info.minLevel or 0) <= level then
                 local result = qm:Compare(link, info)
-                if qm.IsUpgrade(result) and qm:Wearable(info, nil, nil, link) == "yes" then
+                if qm.IsUpgrade(result) and ClassUsesWeapon(link) and qm:Wearable(info, nil, nil, link) == "yes" then
                     local itemID = qm.ItemId(link)
                     -- Classe, subclasse e tipo de slot: o que as categorias da AH filtram.
                     local _, _, _, equipLoc, _, classID, subClassID = GetItemInfoInstant(link)

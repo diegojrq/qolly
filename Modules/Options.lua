@@ -182,6 +182,69 @@ local function Sections()
             },
         },
         {
+            title = "Números de dano",
+            icon = "Interface/Icons/Ability_Warrior_Riposte",
+            description = "O dano no mob aparece perto da placa dele, em vez de atrás. Na prévia, arraste o número normal e o crítico para onde quiser. No Forever o jogo não diz quem bateu: aparece todo dano no mob (o seu e o do pet). Também: /qolly dano.",
+            { kind = "preview", create = function(parent) return Qolly.DamageText.Preview(parent) end },
+            {
+                label = "Números de dano ao lado da placa",
+                tip = "Cor pela escola do feitiço: sombra roxo, fogo laranja, físico branco...",
+                disabled = function() return not Qolly.DamageText.Works() and "o jogo não informa o dano" or nil end,
+                get = function() return Qolly.DamageText.Get("enabled") end,
+                set = function(on) Qolly.DamageText.Set("enabled", on) end,
+            },
+            {
+                label = "Esconder os números de dano do jogo",
+                tip = "Os que sobem em cima do mob, para não ficarem dois. Somem depois do primeiro número do Qolly, ao sair do combate; voltam ao desligar.",
+                get = function() return Qolly.DamageText.Get("hideBlizzard") end,
+                set = function(on) Qolly.DamageText.Set("hideBlizzard", on) end,
+            },
+            {
+                label = "Espalhar os números",
+                tip = "Cada número novo nasce um pouco acima ou abaixo do anterior, para não ficarem um em cima do outro.",
+                get = function() return Qolly.DamageText.Get("spread") end,
+                set = function(on) Qolly.DamageText.Set("spread", on) end,
+            },
+            {
+                label = "Crítico com pulo e tremida",
+                tip = "O crítico nasce grande, encolhe e treme um instante.",
+                get = function() return Qolly.DamageText.Get("shake") end,
+                set = function(on) Qolly.DamageText.Set("shake", on) end,
+            },
+            {
+                kind = "slider", label = "Tamanho do normal", min = 10, max = 40, step = 1,
+                get = function() return Qolly.DamageText.GetValue("normalSize") end,
+                set = function(v) Qolly.DamageText.SetValue("normalSize", v) end,
+            },
+            {
+                kind = "slider", label = "Tamanho do crítico", min = 10, max = 56, step = 1,
+                get = function() return Qolly.DamageText.GetValue("critSize") end,
+                set = function(v) Qolly.DamageText.SetValue("critSize", v) end,
+            },
+            {
+                kind = "slider", label = "Subida do normal", min = -80, max = 120, step = 5,
+                tip = "Negativo: desce.",
+                get = function() return Qolly.DamageText.GetValue("normalRise") end,
+                set = function(v) Qolly.DamageText.SetValue("normalRise", v) end,
+            },
+            {
+                kind = "slider", label = "Subida do crítico", min = -80, max = 120, step = 5,
+                tip = "Zero: fica parado.",
+                get = function() return Qolly.DamageText.GetValue("critRise") end,
+                set = function(v) Qolly.DamageText.SetValue("critRise", v) end,
+            },
+            {
+                kind = "slider", label = "Tempo na tela (s)", min = 0.5, max = 3, step = 0.1,
+                tip = "O crítico fica 0,4 s a mais.",
+                format = function(v) return (("%.1f"):format(v):gsub("%.", ",")) end,
+                get = function() return Qolly.DamageText.GetValue("duration") end,
+                set = function(v) Qolly.DamageText.SetValue("duration", v) end,
+            },
+            actions = {
+                { label = "Voltar ao padrão", run = function() Qolly.DamageText.Reset(); Qolly.RefreshOptions() end },
+            },
+        },
+        {
             title = "Equipamento",
             icon = "Interface/Icons/INV_Chest_Chain_05",
             description = "Gear Score na ficha do personagem, melhorias à venda na AH (aba Qolly) e quanto cada item melhora o seu equipamento.",
@@ -718,6 +781,15 @@ local function Select(index)
     -- A tela embutida pode ter ido para outro lugar (a aba da AH): volta para cá.
     if sections[index].embed then
         Qolly.Safe(sections[index].title, sections[index].embed, pages[index].holder)
+    end
+end
+
+-- Relê os valores da seção aberta (depois de um "Voltar ao padrão", por exemplo).
+function Qolly.RefreshOptions()
+    if db and db.section and pages[db.section] then
+        for _, widget in ipairs(pages[db.section].widgets) do
+            widget:Refresh()
+        end
     end
 end
 

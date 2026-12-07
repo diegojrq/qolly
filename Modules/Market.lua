@@ -17,7 +17,9 @@ local db
 local AH_CUT = 0.95          -- a AH fica com 5% da venda
 local HISTORY_DAYS = 7       -- dias de mediana guardados por item
 local MIN_DAYS = 2           -- dias anteriores necessários para confiar no "preço normal"
-local FLIP_BELOW = 0.65      -- anúncio a até 65% do preço normal entra na revenda
+local FLIP_BELOW = 0.8       -- anúncio a até 80% do patamar entra na revenda
+local FLIP_LEVEL = 0.9       -- dia a 90% do patamar ou mais conta como "no patamar"
+local FLIP_MIN_DAYS = 4      -- dias anteriores necessários para ver o patamar
 local SAMPLE = 10            -- unidades mais baratas que entram na mediana do scan
 local MIN_PROFIT = { flip = 5000, disenchant = 1000, vendor = 100, essence = 1000 }
 
@@ -129,23 +131,80 @@ local function Median(listings)
     return picked[math.ceil(#picked / 2)]
 end
 
--- Preço normal: mediana das medianas dos dias anteriores a hoje.
-local function Normal(itemID)
+-- Dias anteriores a hoje, do mais antigo ao mais novo.
+local function PastDays(itemID)
     local entry = db.history[itemID]
-    if not entry then
-        return nil, 0
-    end
     local days = {}
-    for index, value in ipairs(entry.m) do
-        if not (index == #entry.m and entry.d == Today()) then
-            days[#days + 1] = value
+    if entry then
+        for index, value in ipairs(entry.m) do
+            if not (index == #entry.m and entry.d == Today()) then
+                days[#days + 1] = value
+            end
         end
     end
+    return days
+end
+
+local function MedianOf(values)
+    local sorted = {}
+    for index, value in ipairs(values) do
+        sorted[index] = value
+    end
+    table.sort(sorted)
+    return sorted[math.ceil(#sorted / 2)]
+end
+
+-- Preço normal: mediana das medianas dos dias anteriores a hoje.
+local function Normal(itemID)
+    local days = PastDays(itemID)
     if #days < MIN_DAYS then
         return nil, #days
     end
-    table.sort(days)
-    return days[math.ceil(#days / 2)], #days
+    return MedianOf(days), #days
+end
+
+-- Revenda: o preço tem um patamar e o de hoje está abaixo dele. Ex.: 20 20 13 20 20 20
+-- e hoje 15: o 13 voltou para 20, então 15 é queda de momento. Já 111 100 76 58 56 30
+-- e hoje 24 é mercado caindo: não entra. Devolve patamar, dias, se uma queda já voltou
+-- (o dia baixo e o de volta) e os dias, ou nil.
+local function Rebound(itemID)
+    local days = PastDays(itemID)
+    if #days < FLIP_MIN_DAYS then
+        return nil
+    end
+    local normal = MedianOf(days)
+    -- Os dois últimos dias no patamar: a queda é de hoje, não uma ladeira.
+    for index = #days - 1, #days do
+        if days[index] < normal * FLIP_LEVEL then
+            return nil
+        end
+    end
+    -- E a segunda metade não vale menos que a primeira (tendência de baixa).
+    local half = math.floor(#days / 2)
+    local first, second = {}, {}
+    for index, value in ipairs(days) do
+        if index <= half then
+            first[#first + 1] = value
+        else
+            second[#second + 1] = value
+        end
+    end
+    if MedianOf(second) < MedianOf(first) * FLIP_LEVEL then
+        return nil
+    end
+    -- Uma queda antiga que voltou ao patamar.
+    local dip, back
+    for index = 1, #days - 1 do
+        if days[index] <= normal * FLIP_BELOW and (not dip or days[index] < dip) then
+            for later = index + 1, #days do
+                if days[later] >= normal * FLIP_LEVEL then
+                    dip, back = days[index], days[later]
+                    break
+                end
+            end
+        end
+    end
+    return normal, #days, dip, back, days
 end
 
 local function Remember(itemID, median)
@@ -206,13 +265,13 @@ local job = 0        -- muda a cada análise nova; uma parte com número velho p
 local function AnalyzeItem(itemID, listings)
     local found = {}
     -- Revenda
-    local normal, days = Normal(itemID)
+    local normal, days, dip, back, past = Rebound(itemID)
     if normal and listings[1][1] <= normal * FLIP_BELOW then
         local qty, cost, profit, best = Below(listings, normal * FLIP_BELOW, normal * AH_CUT)
         if profit >= MIN_PROFIT.flip then
             found[#found + 1] = {
                 kind = "flip", item = itemID, qty = qty, cost = cost, profit = profit,
-                best = best, value = normal, days = days,
+                best = best, value = normal, days = days, dip = dip, back = back, past = past,
             }
         end
     end
@@ -480,7 +539,21 @@ local function ShowTip(row)
     GameTooltip:AddDoubleLine("Custo", Qolly.Money(entry.cost), 1, 1, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine("Lucro esperado", Qolly.Money(entry.profit), 1, 1, 1, 0.4, 1, 0.4)
     if entry.kind == "flip" then
-        GameTooltip:AddLine(("Preço normal: mediana de %d dias de scan. Não garante que vende rápido."):format(entry.days), 0.7, 0.7, 0.7, true)
+        GameTooltip:AddLine(("Patamar: mediana de %d dias de scan, estável nos últimos dias."):format(entry.days), 0.7, 0.7, 0.7, true)
+        if entry.past then
+            local parts = {}
+            for _, value in ipairs(entry.past) do
+                parts[#parts + 1] = Qolly.Money(value)
+            end
+            parts[#parts + 1] = "hoje " .. Qolly.Money(entry.best)
+            GameTooltip:AddLine("Dias: " .. table.concat(parts, "  "), 0.8, 0.8, 0.8, true)
+        end
+        if entry.dip then
+            GameTooltip:AddLine(("Já caiu para %s e voltou para %s."):format(Qolly.Money(entry.dip), Qolly.Money(entry.back)), 0.4, 1, 0.4, true)
+        else
+            GameTooltip:AddLine("Ainda não caiu assim antes: sem prova de que volta.", 1, 0.8, 0.3, true)
+        end
+        GameTooltip:AddLine("Não garante que vende rápido.", 0.7, 0.7, 0.7, true)
     elseif entry.kind == "disenchant" then
         GameTooltip:AddLine("Rende em média (já sem os 5% da AH):", 0.8, 0.8, 0.8)
         for _, yield in ipairs(entry.yields) do
@@ -575,7 +648,7 @@ function Market.Refresh()
     else
         frame.status:SetText(("%d oportunidades, lucro somado %s  ·  análise há %s  ·  histórico de %d dia(s)%s"):format(
             shown, Qolly.Money(total), Qolly.Ago(time() - db.analyzedAt), days,
-            days <= MIN_DAYS and " (a revenda precisa de 3 dias de scan)" or ""))
+            days <= FLIP_MIN_DAYS and (" (a revenda precisa de %d dias de scan)"):format(FLIP_MIN_DAYS + 1) or ""))
     end
     for _, button in ipairs(frame.filters) do
         if button.key == filter then

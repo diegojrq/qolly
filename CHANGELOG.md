@@ -2,6 +2,11 @@
 
 ## Próxima
 
+- **Melhorias na AH:** o cálculo não roda mais sozinho depois do scan. Aparece uma pergunta
+  ("Calcular" / "Agora não"); dá para fazer depois no botão Recalcular, na aba Melhorias.
+- **Coleta:** acabou o "Ação bloqueada: Qolly chamou SetPassThroughButtons" no chat em
+  combate. Os pinos de erva e minério no mapa-múndi não são redesenhados em combate:
+  somem e voltam quando o combate acaba.
 - **LootDex** (novo), por **Urubudo**: o bestiário offline do LootDex vem com o Qolly.
   Busque uma criatura e veja os drops (com chance e filtros), as quests e onde ela fica;
   o "Nearby" lista os bichos por perto. Abre com `/qolly lootdex` ou nas opções, e só
@@ -9,7 +14,7 @@
   Forever (ForeverDB.net e Drop Tables, com o número de kills no tooltip) e em cinza, com
   "~", quando é a do Classic; drops que só o Forever registra também entram. E o Qolly
   anota o que cai de cada mob que você saqueia (mesmo com o LootDex fechado): em azul, a
-  chance que você viu, inclusive dos mobs novos do Forever, que nenhuma base tem.
+  chance que você viu, inclusive dos mobs novos do Forever, que nenhuma base tem. As janelas usam a moldura e as cores do Qolly.
 
 - **Receitas da zona** (novo): aba no mapa com as receitas de profissão da zona aberta,
   separadas por vendedor e por mob que dropa, com coordenadas (e nível do mob). Clique
@@ -22,7 +27,23 @@
   (Hyjal etc.), que o Classic não tem, e os nomes saem em português.
 
 - **Mirar com som**: o botão de mira (no rastreador do Questie e no aviso da Caçada) toca
-  um som quando o clique acha o bicho procurado.
+  um som quando o clique acha o bicho procurado. Objetivo com vários bichos (ex.: os Cardo de
+  Gelo) mira num vivo por perto, e cada clique começa por um nome diferente: clique de novo para
+  ir ao próximo bicho (funciona em combate).
+
+- **Números de dano** (novo, seção própria nas opções): o dano no mob aparece perto da
+  placa dele, em vez de atrás. Na prévia você arrasta o número normal e o crítico para onde
+  quiser; tamanho, subida (ou descida) e tempo na tela de cada um são ajustáveis. Crítico
+  com pulo e tremida; cor pela escola do feitiço. Os números do jogo são escondidos (voltam
+  ao desligar). Usa a fonte de dano do jogo, a que o FontMagic troca.
+
+- **Melhoria na prática**: o tooltip de equipamento ganhou a linha "Na troca", com o que muda
+  de verdade trocando pelo equipado: cada atributo, um por linha, e o que ele vira para a sua classe e nível
+  (ex.: "−10 Intelecto (−150 mana, ~−0,17% crítico mágico) · +5 Poder mágico"). O % da
+  melhoria continua sendo o placar de peça contra peça, não o seu dano total.
+
+- **Melhorias só com armas da sua classe**: machado de duas mãos, marreta e outras armas que
+  a sua classe não aprende não aparecem mais nas melhorias nem no tooltip.
 
 - **Melhorias na AH mais leves**: abrir a AH não recalcula mais as melhorias, o que deixava
   o jogo lento. O cálculo roda no fim do Scan da AH ou no novo botão Recalcular; se o
@@ -131,6 +152,10 @@
   placa de nome viva com o nome; sem placa, o mais perto com o nome, sem ficar num
   cadáver. O bicho mirado ganha uma caveira. Objetivo que nasce de um cadáver
   (Espírito Guinchador, em Feralas) mira no bicho certo, o Guinchador do Vale, vivo ou morto.
+- **Oportunidades, revenda**: só entra item com patamar de preço estável que hoje está
+  a 80% dele ou menos (os dois últimos dias no patamar, sem tendência de queda, 4 dias de
+  histórico). Mercado caindo dia após dia não aparece mais como pechincha. O tooltip mostra
+  os preços de cada dia e se uma queda antiga já voltou ao patamar.
 - **Melhorias com o GearQuest Forever**: a página Melhorias da AH e a linha de melhoria no
   tooltip funcionam com o GearQuest Forever (pontuação pela sua classe, spec e nível), sem
   precisar do QuestMaster. Com os dois ativos, vale o GearQuest.

@@ -15,6 +15,7 @@ Modules/Snipe.lua
 Modules/Radar.lua
 Modules/Aggro.lua
 Modules/Plates.lua
+Modules/DamageText.lua
 Modules/Gather/Data.lua
 Modules/Gather/Nodes.lua
 Modules/Gather/MinimapPins.lua
