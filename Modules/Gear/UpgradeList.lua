@@ -1,5 +1,5 @@
 -- Página "Melhorias" da aba Qolly da AH: equipamento à venda que melhora o seu,
--- ordenado por preço ou por ganho.
+-- pela build escolhida, ordenado pelo ganho no conjunto, preço ou GS.
 local _, Qolly = ...
 local Gear = Qolly.Gear
 local AH = Qolly.AH
@@ -10,9 +10,9 @@ Gear.List = List
 local ROW_HEIGHT = 22
 local GREEN, GRAY = "|cff33dd33", "|cff999999"
 
-local frame, content, status
+local frame, content, status, buildButton, onlyBuild
 local rows = {}
-local sortBy = "price"
+local sortBy = "build"
 
 -- Filtro por tipo de item, como as categorias da AH (que ficam escondidas na aba Qolly).
 local FILTER_WIDTH = 120
@@ -48,13 +48,28 @@ local filterIndex = 1
 local filterButtons = {}
 local shownCount = 0
 
+local function HidesOthers()
+    return Gear.db.onlyBuild ~= false
+end
+
 local function Matches(entry, filter)
+    if HidesOthers() and entry.focused == false then
+        return false
+    end
     return not filter.set or filter.set[entry.equipLoc] == true
 end
 
--- Slot vazio conta como o maior ganho possível.
-local function PercentOf(entry)
-    return entry.percent or math.huge
+-- Ganho no conjunto todo: compara slots diferentes e não infla quando o item equipado é fraco.
+-- O QuestMaster só dá o % do slot (slot vazio é o maior ganho possível).
+local function GainOf(entry)
+    return entry.setPercent or entry.percent or math.huge
+end
+
+local function GainText(entry)
+    if entry.setPercent then
+        return ("%s+%s%%|r"):format(GREEN, (("%.1f"):format(entry.setPercent):gsub("%.", ",")))
+    end
+    return entry.percent and (GREEN .. "+" .. entry.percent .. "%|r") or (GREEN .. "vazio|r")
 end
 
 local SORTS = {
@@ -62,11 +77,11 @@ local SORTS = {
         if a.price ~= b.price then
             return a.price < b.price
         end
-        return PercentOf(a) > PercentOf(b)
+        return GainOf(a) > GainOf(b)
     end,
-    percent = function(a, b)
-        if PercentOf(a) ~= PercentOf(b) then
-            return PercentOf(a) > PercentOf(b)
+    build = function(a, b)
+        if GainOf(a) ~= GainOf(b) then
+            return GainOf(a) > GainOf(b)
         end
         return a.price < b.price
     end,
@@ -142,6 +157,11 @@ local function CreateRow(index)
         if self.entry then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetHyperlink(self.entry.link)
+            local entry = self.entry
+            if entry.setPercent then
+                GameTooltip:AddLine(("%s%s no conjunto todo · %s"):format(Qolly.TAG, GainText(entry),
+                    entry.percent and ("+%d%% neste slot"):format(entry.percent) or "slot vazio"), 1, 1, 1)
+            end
             GameTooltip:AddLine(Qolly.TAG .. "Clique: buscar na AH · Shift+clique: linkar", 0.7, 0.7, 0.7)
             GameTooltip:Show()
         end
@@ -162,13 +182,20 @@ local function StatusText()
         return ("Scan de há %s guardado: clique em Recalcular para ver as melhorias."):format(
             Qolly.Ago(time() - Gear.db.scanTime))
     end
-    local count = ("%d melhorias"):format(#Gear.upgrades)
+    local count = ("%d melhorias"):format(shownCount)
     if filterIndex ~= 1 then
-        count = ("%d de %d em %s"):format(shownCount, #Gear.upgrades, FILTERS[filterIndex].label)
+        count = ("%s em %s"):format(count, FILTERS[filterIndex].label)
+    end
+    local hidden = 0
+    for _, entry in ipairs(HidesOthers() and Gear.upgrades or {}) do
+        hidden = hidden + (entry.focused == false and 1 or 0)
+    end
+    if hidden > 0 then
+        count = ("%s · %d de outras builds escondidas"):format(count, hidden)
     end
     local text = GRAY .. ("%s · scan de há %s|r"):format(count, Qolly.Ago(time() - Gear.db.scanTime))
     if Gear.NeedsEvaluate() then
-        text = text .. "   |cffffd200equipamento ou nível mudou: Recalcular|r"
+        text = text .. "   |cffffd200build, equipamento ou nível mudou: Recalcular|r"
     end
     if Gear.scoreNow then
         text = "Seu GS: " .. Gear.Score.Colored(Gear.scoreNow, UnitLevel("player")) .. "   " .. text
@@ -176,10 +203,61 @@ local function StatusText()
     return text
 end
 
+local function BuildLabel(id)
+    for _, option in ipairs(Gear.BuildOptions() or {}) do
+        if option.id == id then
+            return option.label
+        end
+    end
+    return id ~= "" and id or "?"
+end
+
+local function UpdateBuildButton()
+    local options = Gear.BuildOptions()
+    buildButton:SetShown(options ~= nil)
+    onlyBuild:SetShown(options ~= nil)
+    onlyBuild:SetChecked(HidesOthers())
+    if options then
+        local qm = Gear.QuestMaster()
+        local text = BuildLabel(qm:Role())
+        if not Gear.ChosenBuild() then
+            text = text .. " (auto)"
+        end
+        buildButton:SetText("Build: " .. text)
+    end
+end
+
+local function ChooseBuild(id)
+    Gear.SetBuild(id)
+    UpdateBuildButton()
+    if Gear.db.candidates then
+        Qolly.Safe("melhorias", Gear.Evaluate)
+    end
+end
+
+local function OpenBuildMenu(owner)
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle("Melhorias para a build")
+        root:CreateRadio("Automático (a do GearQuest)", function()
+            return Gear.ChosenBuild() == nil
+        end, function()
+            ChooseBuild(nil)
+        end)
+        for _, option in ipairs(Gear.BuildOptions() or {}) do
+            root:CreateRadio(option.label, function()
+                return Gear.ChosenBuild() == option.id
+            end, function()
+                ChooseBuild(option.id)
+            end)
+        end
+    end)
+end
+
 function List.Refresh()
     if not frame or not frame:IsVisible() then
         return
     end
+    UpdateBuildButton()
     local entries = {}
     if Gear.state == "done" then
         for _, entry in ipairs(Gear.upgrades) do
@@ -209,7 +287,7 @@ function List.Refresh()
         row.entry = entry
         row.icon:SetTexture(entry.icon)
         row.name:SetText(entry.link)
-        row.percent:SetText(entry.percent and (GREEN .. "+" .. entry.percent .. "%|r") or (GREEN .. "vazio|r"))
+        row.percent:SetText(GainText(entry))
         row.score:SetText(ScoreGainText(entry.scoreGain))
         row.price:SetText(Qolly.Money(entry.price))
         row:Show()
@@ -266,9 +344,9 @@ local function CreateWindow(parent)
         FilterButton(index)
     end
 
-    local byPrice = SortButton("Preço", "price")
-    local byPercent = SortButton("Melhoria", "percent", byPrice)
-    local byScore = SortButton("GS", "score", byPercent)
+    local byBuild = SortButton("Melhoria", "build")
+    local byPrice = SortButton("Preço", "price", byBuild)
+    local byScore = SortButton("GS", "score", byPrice)
 
     -- O cálculo pesa: só roda no fim do scan ou neste botão, nunca ao abrir a AH.
     local recalc = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
@@ -288,13 +366,31 @@ local function CreateWindow(parent)
     end)
     recalc:SetScript("OnLeave", GameTooltip_Hide)
 
+    buildButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    buildButton:SetSize(184, 20)
+    buildButton:SetPoint("TOPLEFT", byBuild, "BOTTOMLEFT", 0, -4)
+    buildButton:SetScript("OnClick", function(self)
+        Qolly.Safe("menu de build", OpenBuildMenu, self)
+    end)
+
+    onlyBuild = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    onlyBuild:SetSize(22, 22)
+    onlyBuild:SetPoint("LEFT", buildButton, "RIGHT", 8, 0)
+    local onlyText = onlyBuild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    onlyText:SetPoint("LEFT", onlyBuild, "RIGHT", 2, 0)
+    onlyText:SetText("Só itens da build")
+    onlyBuild:SetScript("OnClick", function(self)
+        Gear.db.onlyBuild = self:GetChecked() and true or false
+        Qolly.Safe("lista de melhorias", List.Refresh)
+    end)
+
     status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    status:SetPoint("TOPLEFT", byPrice, "BOTTOMLEFT", 0, -6)
+    status:SetPoint("TOPLEFT", buildButton, "BOTTOMLEFT", 0, -6)
     status:SetPoint("RIGHT", frame, "RIGHT", -8, 0)
     status:SetJustifyH("LEFT")
 
     local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", FILTER_WIDTH + 4, -50)
+    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", FILTER_WIDTH + 4, -74)
     scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -24, 0)
     content = CreateFrame("Frame", nil, scroll)
     content:SetSize(1, 1)

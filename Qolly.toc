@@ -47,7 +47,6 @@ Modules/Fishing.lua
 Modules/Junk.lua
 Modules/QuestItems.lua
 Modules/Buffs.lua
-Modules/Curses.lua
 Modules/Training/Data.lua
 Modules/Training/Training.lua
 Modules/AH/Tab.lua
@@ -56,8 +55,11 @@ Modules/ZoneLeads.lua
 Modules/ZoneRecipesData.lua
 Modules/ZoneRecipeDrops.lua
 Modules/ZoneRecipes.lua
+Modules/FarmData.lua
+Modules/Farm.lua
 Modules/CompletedQuests.lua
 Modules/QuestXP.lua
 Modules/QuestHunt.lua
 Modules/LootDex.lua
+Modules/Fights.lua
 Modules/Options.lua

@@ -184,6 +184,9 @@ local function ToMap(rect, worldX, worldY)
     return (rect.left - worldY) / rect.width, (rect.top - worldX) / rect.height
 end
 
+-- A página Farm da AH usa as mesmas contas e nomes.
+ZR.NpcName, ZR.MapRect, ZR.ToMap = NpcName, MapRect, ToMap
+
 local function ContinentOf(map)
     local info = C_Map.GetMapInfo(map)
     for _ = 1, 6 do

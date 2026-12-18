@@ -20,6 +20,10 @@ local MIN_DAYS = 2           -- dias anteriores necessários para confiar no "pr
 local FLIP_BELOW = 0.8       -- anúncio a até 80% do patamar entra na revenda
 local FLIP_LEVEL = 0.9       -- dia a 90% do patamar ou mais conta como "no patamar"
 local FLIP_MIN_DAYS = 4      -- dias anteriores necessários para ver o patamar
+-- Revenda de pouco risco: comprar muitas unidades é virar a oferta toda do item sem saber
+-- quantas vendem por dia. Entra só com poucas unidades ou com custo total baixo.
+local FLIP_MAX_QTY = 4
+local FLIP_MAX_COST = 100 * 10000
 local SAMPLE = 10            -- unidades mais baratas que entram na mediana do scan
 local MIN_PROFIT = { flip = 5000, disenchant = 1000, vendor = 100, essence = 1000 }
 
@@ -268,7 +272,7 @@ local function AnalyzeItem(itemID, listings)
     local normal, days, dip, back, past = Rebound(itemID)
     if normal and listings[1][1] <= normal * FLIP_BELOW then
         local qty, cost, profit, best = Below(listings, normal * FLIP_BELOW, normal * AH_CUT)
-        if profit >= MIN_PROFIT.flip then
+        if profit >= MIN_PROFIT.flip and (qty <= FLIP_MAX_QTY or cost <= FLIP_MAX_COST) then
             found[#found + 1] = {
                 kind = "flip", item = itemID, qty = qty, cost = cost, profit = profit,
                 best = best, value = normal, days = days, dip = dip, back = back, past = past,
@@ -369,6 +373,16 @@ local function Rebuild()
         end
     end
     Essences(found)
+    -- O nome vai salvo junto: a lista fica legível fora do jogo e o clique busca na AH
+    -- mesmo antes do jogo carregar o item.
+    for _, entry in ipairs(found) do
+        local name = C_Item.GetItemNameByID(entry.item)
+        if name then
+            entry.name = name
+        else
+            C_Item.RequestLoadItemDataByID(entry.item)
+        end
+    end
     table.sort(found, function(a, b)
         return a.profit > b.profit
     end)
@@ -553,7 +567,8 @@ local function ShowTip(row)
         else
             GameTooltip:AddLine("Ainda não caiu assim antes: sem prova de que volta.", 1, 0.8, 0.3, true)
         end
-        GameTooltip:AddLine("Não garante que vende rápido.", 0.7, 0.7, 0.7, true)
+        GameTooltip:AddLine(("Não garante que vende rápido. Só entram até %d unidades ou até %s no total."):format(
+            FLIP_MAX_QTY, Qolly.Money(FLIP_MAX_COST)), 0.7, 0.7, 0.7, true)
     elseif entry.kind == "disenchant" then
         GameTooltip:AddLine("Rende em média (já sem os 5% da AH):", 0.8, 0.8, 0.8)
         for _, yield in ipairs(entry.yields) do
@@ -604,6 +619,7 @@ local function Row(index)
     row:SetScript("OnLeave", GameTooltip_Hide)
     row:SetScript("OnClick", function(self)
         local _, plain = ItemName(self.entry.item)
+        plain = plain or self.entry.name
         if plain then
             AH.Browse(plain)
         end
@@ -627,7 +643,9 @@ function Market.Refresh()
             row.entry = entry
             row.icon:SetTexture(C_Item.GetItemIconByID(entry.item) or 134400)
             row.tag:SetText(TAGS[entry.kind])
-            row.name:SetText((ItemName(entry.item)))
+            local colored, plain = ItemName(entry.item)
+            entry.name = plain or entry.name   -- fica salvo com o resultado
+            row.name:SetText(plain and colored or entry.name or colored)
             row.plan:SetText(Plan(entry))
             row.profit:SetText("|cff66ff66+" .. Qolly.Money(entry.profit) .. "|r")
             row:SetPoint("TOPLEFT", frame.content, "TOPLEFT", 0, -(shown - 1) * ROW_HEIGHT)

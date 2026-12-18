@@ -250,7 +250,7 @@ local function Sections()
             description = "Gear Score na ficha do personagem, melhorias à venda na AH (aba Qolly) e quanto cada item melhora o seu equipamento.",
             {
                 label = "Melhoria em % no tooltip do item",
-                tip = "Compara com o que está equipado no slot, pelos pesos de atributo do GearQuest Forever (ou do QuestMaster) para a sua spec, e mostra quanto o GS muda.",
+                tip = "Compara com o que está equipado no slot, pelos pesos de atributo do GearQuest Forever (ou do QuestMaster) para a build escolhida na página Melhorias da AH, e mostra quanto o GS muda.",
                 get = function() return Qolly.Gear.db.tooltip ~= false end,
                 set = function(on) Qolly.Gear.db.tooltip = on end,
             },
@@ -396,28 +396,6 @@ local function Sections()
             actions = {
                 { label = "Abrir o bestiário", run = function() Qolly.LootDex.Open("") end },
                 { label = "Abrir o Nearby", run = function() Qolly.LootDex.Open("nearby") end },
-            },
-        },
-        {
-            title = "Maldições (bruxo)",
-            icon = "Interface/Icons/Spell_Shadow_CurseOfSargeras",
-            description = "Círculo de maldições: ponha uma tecla em Teclas > Qolly > \"Maldição: círculo\" (por exemplo Alt+1). Segure a tecla e o círculo abre em volta do mouse com as maldições que você conhece; aponte para uma e solte: ela é lançada no alvo. Soltar no X do meio cancela. Funciona em combate.",
-            {
-                label = "Ligar círculo de maldições",
-                tip = "Mostra só as maldições que você já aprendeu.",
-                disabled = function()
-                    local _, class = UnitClass("player")
-                    return class ~= "WARLOCK" and "só para bruxo" or nil
-                end,
-                get = function() return Qolly.Curses.IsEnabled() end,
-                set = function(on) Qolly.Curses.SetEnabled(on) end,
-            },
-            { kind = "preview", create = function(parent) return Qolly.Curses.MoveButton(parent) end },
-            {
-                label = "Abrir no mouse",
-                tip = "Desligado: abre sempre no lugar escolhido em \"Posicionar o círculo\". A fatia é escolhida pela direção em que você move o mouse depois de apertar a tecla.",
-                get = function() return Qolly.Curses.GetOption("atMouse") end,
-                set = function(on) Qolly.Curses.SetOption("atMouse", on) end,
             },
         },
         {

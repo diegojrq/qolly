@@ -24,8 +24,11 @@ Qolly é distribuído sob a GPL-3.0-or-later (veja LICENSE).
 
 - **CMaNGOS classic-db** (projeto CMaNGOS, GPL-3.0): quem dropa cada receita, a chance, o
   nível dos mobs e onde eles nascem em `Modules/ZoneRecipeDrops.lua` foram importados do
-  banco dele (Full_DB) por `tools/import_cmangos_recipe_drops.py`. É dado do WoW Classic
-  1.12: pode diferir no Forever. https://github.com/cmangos/classic-db
+  banco dele (Full_DB) por `tools/import_cmangos_recipe_drops.py`. Também de lá vem o que
+  cada bicho comum larga (itens, chance, quantidade, moedas e esfolamento), o preço no
+  vendedor dos itens e onde os bichos se juntam, em `Modules/FarmData.lua`, por
+  `tools/import_cmangos_farm.py`. É dado do WoW Classic 1.12: pode diferir no Forever.
+  https://github.com/cmangos/classic-db
 - **Wowhead** (WoW Forever): as missões das Escrituras do Artífice e os pontos de entrega
   (NPC, zona e coordenadas) em `Modules/WritsData.lua` foram coletados das páginas das
   missões e convertidos por `tools/import_writs.py`. https://www.wowhead.com/forever
@@ -51,7 +54,7 @@ Qolly é distribuído sob a GPL-3.0-or-later (veja LICENSE).
 ## Addons usados em tempo de jogo (nada deles é copiado nem distribuído com o Qolly)
 
 - **GearQuest Forever** (Henrik8210): a página Melhorias e a linha de melhoria no tooltip usam
-  a pontuação de atributos dele (classe, spec e nível), se estiver ativo.
+  os pesos de atributo dele para a build, lidos em jogo, se estiver ativo.
 - **QuestMaster**: a página Melhorias usa a comparação de itens dele quando o GearQuest
   Forever não está ativo; a Caçada, os Itens de missão e as Missões concluídas leem o
   banco de missões dele, se estiver ativo.

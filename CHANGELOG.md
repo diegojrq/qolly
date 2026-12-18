@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.27.0
+
+- **Farm** (novo): página na aba Qolly da AH que diz o que farmar, como o Farm Ticker, mas com
+  o scan da sua AH. "Bichos" lista os bichos pelo ouro que 100 kills rendem (moedas, o que
+  eles largam, vendido na AH ou no vendedor, e o couro se você esfola); "Materiais" lista a
+  matéria-prima que vale farmar, com preço, quanto tem à venda e o melhor bicho. Filtros:
+  perto do seu nível, elites e masmorras, esfolar. Drop raro (menos de 10%) conta só uma
+  parte, para o bicho que rende sempre ficar na frente do que depende de sorte. Clique marca
+  o bicho no mapa. Drops do CMaNGOS classic-db (dado do Classic: no Forever pode mudar).
+- **Melhorias na AH por build:** botão "Build" na página Melhorias (no druida: Feral, Urso,
+  Equilíbrio, Restauração); em automático segue a do GearQuest Forever. "Só itens da build" esconde
+  o que é de outra build. A lista agora vem ordenada pelo quanto o seu conjunto todo melhora,
+  e não pelo preço. O tooltip do item usa a mesma build.
+- **Melhorias:** o DPS da arma agora conta também com o jogo em português, e itens que o jogo ainda
+  não tinha carregado não somem mais da lista.
+- **Lutas** (novo, teste): ao fim de cada chefe o Qolly guarda o dano por pessoa e por magia
+  (lido do medidor de dano do jogo). `/qolly lutas` lista; `/qolly lutas 1` mostra o ranking;
+  `/qolly lutas 1 <nome>` mostra as magias da pessoa. `/qolly lutas salvar` guarda a última luta.
+- **Círculo de maldições removido.** Para círculos de magias e itens, use o OPie.
+
 ## 0.26.0
 
 - **Melhorias na AH:** o cálculo não roda mais sozinho depois do scan. Aparece uma pergunta
